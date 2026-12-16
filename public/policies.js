@@ -1,7 +1,9 @@
 // Heritagia policies, shown at #/policies/<slug>. Edit the wording and numbers here.
+// POLICIES_SW below is the Kiswahili version: change both when you change one.
 // Keep CANCEL in step with the text: the stay page and checkout quote it too.
 export const CANCEL = { fullRefundDays: 7, halfRefundDays: 2 }
 export const UPDATED = '16 December 2026'
+export const UPDATED_SW = '16 Desemba 2026'
 
 const S = (h, ...body) => ({ h, body }) // body: strings are paragraphs, arrays are bullet lists
 
@@ -77,6 +79,83 @@ export const POLICIES = {
         `You have 3 days to reply or dispute it, and we'll look again in good faith.`,
         `Agreed amounts are paid by mobile money within 7 days.`,
       ], `If a claim goes unpaid, we may refuse future bookings and recover the amount through the proper legal channels.`),
+    ],
+  },
+}
+
+// ---------------------------------------------------------------- Kiswahili
+export const POLICIES_SW = {
+  cancellation: {
+    title: 'Kughairi na kurejeshewa pesa',
+    short: 'Kughairi',
+    icon: 'cal',
+    intro: `Mipango hubadilika. Hiki ndicho hasa utakachorejeshewa ukighairi, na kinachotokea ikiwa sisi tutalazimika kughairi.`,
+    sections: [
+      S('Ukighairi wewe', [
+        `<b>Siku ${CANCEL.fullRefundDays} au zaidi kabla ya kuingia:</b> unarejeshewa pesa yote.`,
+        `<b>Siku ${CANCEL.halfRefundDays}–${CANCEL.fullRefundDays - 1} kabla ya kuingia:</b> unarejeshewa 50%.`,
+        `<b>Chini ya saa ${CANCEL.halfRefundDays * 24} kabla ya kuingia, au usipofika:</b> hakuna kurejeshewa.`,
+      ], `Siku zinahesabiwa hadi saa 8 mchana (14:00) siku ya kuingia, kwa saa za Afrika Mashariki.`),
+      S('Kuondoka mapema', `Ukitoka kabla ya tarehe uliyohifadhi, usiku ambao haujatumika haurejeshwi. Ikiwa kuna tatizo kwenye apartment, tuambie mara moja tulirekebishe — hilo ni tofauti, na tutalishughulikia ipasavyo.`),
+      S('Tukighairi sisi', `Ikitokea hatuwezi kukupokea (kwa mfano, hitilafu kubwa kwenye apartment), unarejeshewa pesa yote, na tutakusaidia kupata mahali pengine panapolingana kama tunaweza.`),
+      S('Kuvunja sheria za nyumba', `Kuvuta sigara ndani, sherehe au hafla, au wageni wasiosajiliwa kulala kunaweza kusitisha malazi yako bila kurejeshewa pesa. Soma <a href="#/policies/damage">masharti ya uharibifu</a> kuhusu gharama zozote.`),
+      S('Jinsi ya kughairi', `Piga simu au tuandikie WhatsApp {support} ukitaja namba ya uhifadhi (inaanza na HRT-). Muda tunaopokea ujumbe wako ndio tunaoutumia kukokotoa kiasi cha kurejeshewa.`),
+      S('Jinsi pesa inavyorejeshwa', `Kwenye namba ya pesa ya simu uliyolipia, ndani ya siku 5 za kazi tangu ughairi. Ada za kutuma pesa kwa simu hazirejeshwi. Uhifadhi uliofanywa kwa bei ya ofa unafuata sheria hizi hizi.`),
+    ],
+  },
+
+  privacy: {
+    title: 'Taarifa ya faragha',
+    short: 'Faragha',
+    icon: 'lock',
+    intro: `Tunaomba kitambulisho chako ili kulinda nyumba zetu, wageni wetu na majirani zetu. Hiki ndicho tunachokusanya, kwa nini, nani anakiona na lini tunakifuta.`,
+    sections: [
+      S('Tunachokusanya', [
+        `Jina lako, barua pepe, namba ya simu, uraia na chochote unachoandika kwenye ujumbe wa kuwasili.`,
+        `Aina ya kitambulisho, namba yake, tarehe ya kuzaliwa, picha ya kitambulisho na selfie.`,
+        `Tarehe za uhifadhi, kiasi ulicholipa na namba ya pesa ya simu uliyolipia.`,
+      ]),
+      S('Kwa nini tunakusanya', [
+        `Kuthibitisha nani anakaa na kwamba mgeni mkuu ana miaka 18 au zaidi.`,
+        `Kukutumia uthibitisho wa uhifadhi, namba ya mlango na maelezo ya Wi-Fi.`,
+        `Kupokea malipo na kushughulikia marejesho.`,
+        `Kushughulikia uharibifu au matukio ya usalama, na kujibu maombi halali ya mamlaka.`,
+      ], `Hatuuzi taarifa zako, hatuzitumii kwa matangazo, wala hatukutumii jumbe za masoko.`),
+      S('Nani anaweza kuziona', [
+        `Wenyeji wa Heritagia, kupitia ukurasa wa usimamizi unaolindwa kwa nenosiri.`,
+        `nTZS, wanaoshughulikia malipo yako ya simu (wanapokea jina lako, simu na namba ya uhifadhi).`,
+        `Huduma zinazoendesha tovuti hii: hifadhidata na seva zetu (Umoja wa Ulaya, Frankfurt) na mtoa huduma wa barua pepe.`,
+      ], `Tunatoa taarifa kwa mamlaka pale tu sheria inapotaka.`),
+      S('Tunazihifadhi kwa muda gani', [
+        `<b>Picha ya kitambulisho na selfie:</b> zinafutwa zenyewe siku 90 baada ya kutoka — muda wa kutosha kushughulikia madai yoyote ya uharibifu. Usipokamilisha malipo, zinafutwa baada ya siku 7.`,
+        `<b>Kumbukumbu za uhifadhi na malipo</b> (jina, tarehe, kiasi): zinahifadhiwa hadi miaka 5 kwa ajili ya hesabu na kodi.`,
+      ]),
+      S('Haki zako', `Chini ya Sheria ya Ulinzi wa Taarifa Binafsi ya Tanzania, 2022 unaweza kuomba kuona taarifa tulizonazo kukuhusu, kuzirekebisha, au kuzifuta pale tusipozihitaji tena. Kuomba, piga simu au tuandikie WhatsApp {support} ukitaja namba ya uhifadhi. Tutakujibu ndani ya siku 7.`),
+      S('Usalama wa taarifa', `Picha za kitambulisho zinasafirishwa kwa njia iliyosimbwa, hazionekani hadharani, na hufunguka tu kwa mwenyeji aliyeingia. Ukurasa wa uhifadhi wako na namba ya mlango vinafikiwa tu kupitia kiungo binafsi tunachokutumia, hivyo tafadhali usikishiriki.`),
+    ],
+  },
+
+  damage: {
+    title: 'Masharti ya uharibifu',
+    short: 'Uharibifu',
+    icon: 'security',
+    intro: `Hatuchukui amana. Badala yake, tunakuamini utaitunza apartment kama nyumba yako, na masharti haya yanaeleza kinachotokea kitu kikiharibika.`,
+    sections: [
+      S('Wajibu wako', `Mgeni mkuu anawajibika kwa apartment na kila kilichomo wakati wa malazi, ikiwemo uharibifu unaosababishwa na mtu yeyote aliyemruhusu kuingia. Uchakavu wa kawaida — sakafu kuchubuka, balbu kuungua — ni juu yetu.`),
+      S('Ajali hutokea', `Kitu kikivunjika, tuambie ndani ya saa 24 kupitia {support}. Ajali zinazoripotiwa kwa uwazi kwa kawaida hurekebishwa kwa gharama halisi, na mara nyingi bila malipo kwa vitu vidogo.`),
+      S('Gharama zilizopangwa', [
+        `<b>Kuvuta sigara ndani:</b> TZS 150,000 ada ya usafi wa kina.`,
+        `<b>Sherehe au hafla, au wageni wasiosajiliwa kulala:</b> malazi yanaweza kusitishwa bila kurejeshewa pesa, pamoja na gharama za usafi au matengenezo.`,
+        `<b>Usafi wa ziada</b> (zaidi ya unaohitajika kwa malazi ya kawaida): TZS 50,000.`,
+        `<b>Funguo, kadi za geti au rimoti zilizopotea:</b> gharama ya kununua mpya.`,
+      ]),
+      S('Uharibifu mwingine', `Vitu vilivyovunjika au kupotea vinatozwa kwa gharama halali ya kurekebisha au kununua mpya, kamwe si zaidi ya tunacholipa kwa kweli.`),
+      S('Jinsi madai yanavyoshughulikiwa', [
+        `Tunakagua apartment baada ya kutoka.`,
+        `Kukiwa na uharibifu, tunakutumia picha na orodha ya gharama ndani ya saa 48, kwa barua pepe na WhatsApp.`,
+        `Una siku 3 kujibu au kupinga, nasi tutaangalia upya kwa nia njema.`,
+        `Kiasi mlichokubaliana kinalipwa kwa pesa ya simu ndani ya siku 7.`,
+      ], `Dai lisipolipwa, tunaweza kukataa uhifadhi wa baadaye na kudai kiasi hicho kupitia njia halali za kisheria.`),
     ],
   },
 }

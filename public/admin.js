@@ -139,11 +139,12 @@ const FIELDS = [
   ['bedrooms', 'Bedrooms', 'number'], ['bathrooms', 'Bathrooms', 'number'], ['active', 'Bookable (1 = yes, 0 = closed)', 'number'],
   ['listed', 'Shown on site (0 = link only)', 'number'],
   ['tagline', 'Tagline', 'text', 'wide'], ['description', 'Description', 'area', 'wide'],
+  ['tagline_sw', 'Tagline — Kiswahili', 'text', 'wide'], ['description_sw', 'Description — Kiswahili', 'area', 'wide'],
   ['address', 'Address (private)', 'text', 'wide'], ['maps_url', 'Google Maps link (private, sent after payment)', 'text', 'wide'],
   ['lat', 'Map pin latitude (public, blank = no map)'], ['lng', 'Map pin longitude (public)'],
   ['door_code', 'Door code (private)'], ['wifi_ssid', 'Wi-Fi network (private)'], ['wifi_password', 'Wi-Fi password (private)'],
   ['checkin_time', 'Check-in from'], ['checkout_time', 'Check-out by'], ['host_phone', 'Host phone'], ['host_name', 'Host name'],
-  ['checkin_notes', 'Check-in instructions (private)', 'area', 'wide'],
+  ['checkin_notes', 'Check-in instructions (private)', 'area', 'wide'], ['checkin_notes_sw', 'Check-in instructions — Kiswahili (private)', 'area', 'wide'],
 ]
 function stays() {
   document.getElementById('panel').innerHTML = data.properties.map(p => `

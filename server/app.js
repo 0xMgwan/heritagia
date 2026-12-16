@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import { sql, ready, SUPPORT_PHONE } from './db.js'
 import { quote, DISCOUNTS, MAX_ONLINE_NIGHTS } from '../public/pricing.js'
 import { ApiError, startPayment, refreshBookingPayments, refreshAllPending, verifyNtzsWebhook, onNtzsWebhook, paymentsInfo, normalizePhone, advanceTestMode } from './payments.js'
+import { toSwahili } from './i18n.js'
 import { accessReleased, accessFor, sendAccessDetails, sendOfferReceived, sendOfferDecision, REQUIRE_KYC_APPROVAL } from './notify.js'
 
 const PROD = process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production'
@@ -30,12 +31,15 @@ const expireHolds = () => sql`UPDATE bookings SET status = 'expired' WHERE statu
 const blockingRanges = (propertyId, exceptRef = '') => sql`SELECT check_in, check_out FROM bookings WHERE property_id = ${propertyId} AND ref != ${exceptRef}
   AND (status = 'paid' OR (status = 'awaiting_payment' AND hold_until > ${Date.now()})) AND check_out >= ${todayEAT()} ORDER BY check_in`
 
+const langOf = body => body?.lang === 'sw' ? 'sw' : 'en'
+
 const AMENITY_LABELS = {
   ac: 'Air conditioning', heater: 'Heater', wifi: 'Fast Wi-Fi', parking: 'Private parking', security: '24/7 security', hot_water: 'Hot water',
   workspace: 'Work desk', linen: 'Fresh linen & towels', kitchen: 'Full kitchen', sitting_room: 'Sitting room', tv: 'Smart TV',
 }
 const publicProperty = p => ({
   id: p.id, name: p.name, area: p.area, city: p.city, tagline: p.tagline, description: p.description,
+  taglineSw: p.tagline_sw || '', descriptionSw: p.description_sw || '',
   bedrooms: p.bedrooms, bathrooms: p.bathrooms, maxGuests: p.max_guests, priceTzs: p.price_tzs, priceUsd: p.price_usd,
   color: p.color, checkinTime: p.checkin_time, checkoutTime: p.checkout_time, photos: p.photos, listed: !!p.listed,
   map: p.lat != null && p.lng != null ? { lat: p.lat, lng: p.lng } : null,
@@ -146,9 +150,9 @@ route('POST', '/api/bookings', async ({ body }) => {
     const [clash] = await tx`SELECT 1 FROM bookings WHERE property_id = ${p.id} AND check_in < ${checkOut} AND check_out > ${checkIn}
       AND (status = 'paid' OR (status = 'awaiting_payment' AND hold_until > ${now})) LIMIT 1`
     if (clash) throw new ApiError(409, 'Sorry — those dates were just taken. Please pick different dates.', 'dates_taken')
-    await tx`INSERT INTO bookings (ref, token, property_id, check_in, check_out, nights, guests, amount_tzs, nightly_tzs, discount_pct, offer_id, full_name, email, phone, nationality, arrival_note, status, hold_until, created_at)
+    await tx`INSERT INTO bookings (ref, token, property_id, check_in, check_out, nights, guests, amount_tzs, nightly_tzs, discount_pct, offer_id, full_name, email, phone, nationality, arrival_note, lang, status, hold_until, created_at)
       VALUES (${ref}, ${token}, ${p.id}, ${checkIn}, ${checkOut}, ${nights}, ${guests}, ${q.total}, ${q.nightly}, ${q.pct}, ${offerId}, ${fullName}, ${email}, ${phone}, ${nationality},
-        ${str(body.arrivalNote, 500)}, 'awaiting_payment', ${now + HOLD_MS}, ${now})`
+        ${str(body.arrivalNote, 500)}, ${langOf(body)}, 'awaiting_payment', ${now + HOLD_MS}, ${now})`
     await tx`INSERT INTO kyc (booking_ref, id_type, id_number, date_of_birth, id_front, id_front_type, selfie, selfie_type, created_at)
       VALUES (${ref}, ${idType}, ${idNumber}, ${dob}, ${idFront.buf}, ${idFront.type}, ${selfie.buf}, ${selfie.type}, ${now})`
   })
@@ -198,8 +202,8 @@ route('POST', '/api/offers', async ({ body }) => {
   if (recent.n >= 3) throw new ApiError(429, `You've sent a few offers today. We'll reply to those first, or WhatsApp us on ${SUPPORT_PHONE}.`)
 
   const id = 'OFR-' + newRef().slice(4), token = crypto.randomBytes(18).toString('base64url')
-  await sql`INSERT INTO offers (id, token, property_id, check_in, check_out, nights, guests, list_nightly, offer_nightly, full_name, email, phone, note, created_at)
-    VALUES (${id}, ${token}, ${p.id}, ${checkIn}, ${checkOut}, ${nights}, ${guests}, ${list}, ${offer}, ${fullName}, ${email}, ${phone}, ${str(body.note, 500)}, ${Date.now()})`
+  await sql`INSERT INTO offers (id, token, property_id, check_in, check_out, nights, guests, list_nightly, offer_nightly, full_name, email, phone, note, lang, created_at)
+    VALUES (${id}, ${token}, ${p.id}, ${checkIn}, ${checkOut}, ${nights}, ${guests}, ${list}, ${offer}, ${fullName}, ${email}, ${phone}, ${str(body.note, 500)}, ${langOf(body)}, ${Date.now()})`
   const o = await one(sql`SELECT * FROM offers WHERE id = ${id}`)
   await sendOfferReceived(o).catch(e => console.error('[offer-email]', e))
   return { id, token, offer: await offerView(o) }
@@ -320,7 +324,7 @@ route('POST', '/api/admin/bookings/:ref/door-code', admin(async ({ params, body 
   return { ok: true }
 }))
 
-const EDITABLE = ['listed', 'name', 'area', 'city', 'tagline', 'description', 'bedrooms', 'bathrooms', 'max_guests', 'price_tzs', 'price_usd', 'active',
+const EDITABLE = ['listed', 'name', 'area', 'city', 'tagline', 'description', 'tagline_sw', 'description_sw', 'checkin_notes_sw', 'bedrooms', 'bathrooms', 'max_guests', 'price_tzs', 'price_usd', 'active',
   'lat', 'lng', 'address', 'maps_url', 'door_code', 'wifi_ssid', 'wifi_password', 'checkin_time', 'checkout_time', 'checkin_notes', 'host_name', 'host_phone']
 const NUMERIC = new Set(['listed', 'bedrooms', 'bathrooms', 'max_guests', 'price_tzs', 'price_usd', 'active'])
 route('PUT', '/api/admin/properties/:id', admin(async ({ params, body }) => {
@@ -428,8 +432,9 @@ export default async function handler(req, res) {
     }
     sendJson(res, 404, { error: 'Not found' })
   } catch (e) {
-    if (e instanceof ApiError) return sendJson(res, e.status, { error: e.message, code: e.code })
+    const sw = req.headers['x-lang'] === 'sw'
+    if (e instanceof ApiError) return sendJson(res, e.status, { error: sw ? toSwahili(e.message) : e.message, code: e.code })
     console.error(e)
-    if (!res.headersSent) sendJson(res, 500, { error: 'Something went wrong. Please try again.' })
+    if (!res.headersSent) sendJson(res, 500, { error: sw ? 'Hitilafu imetokea. Tafadhali jaribu tena.' : 'Something went wrong. Please try again.' })
   }
 }

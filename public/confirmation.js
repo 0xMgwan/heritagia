@@ -6,8 +6,9 @@ const W = 1240, H = 1754, SCALE = 1.5 // drawn in A4 @150dpi units, rendered at 
 const DISPLAY = 'Archivo', BODY = '"Plus Jakarta Sans"'
 
 const tzs = n => 'TZS ' + Number(n).toLocaleString('en-US')
-const dayLong = s => new Date(s + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
-const eat = ms => new Date(ms + 3 * 3600_000).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' EAT'
+let T = (en, sw) => en, LOC = 'en-GB' // set per document in draw()
+const dayLong = s => new Date(s + 'T00:00:00Z').toLocaleDateString(LOC, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+const eat = ms => new Date(ms + 3 * 3600_000).toLocaleString(LOC, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' EAT'
 const maskPhone = p => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 9 ? `+${d.slice(0, 3)} ${d.slice(3, 4)}•• ••• ${d.slice(-3)}` : '' }
 
 function setFont(ctx, weight, size, family, condensed = false) {
@@ -56,6 +57,7 @@ async function draw(b, site) {
   await Promise.all([`900 80px ${DISPLAY}`, `800 30px ${DISPLAY}`, `500 30px ${BODY}`, `700 30px ${BODY}`, `800 30px ${BODY}`].map(f => document.fonts.load(f).catch(() => {})))
   const cv = Object.assign(document.createElement('canvas'), { width: W * SCALE, height: H * SCALE })
   const ctx = cv.getContext('2d'); ctx.scale(SCALE, SCALE); ctx.textBaseline = 'alphabetic'
+  const sw = site.lang === 'sw'; T = (en, s) => sw ? s : en; LOC = sw ? 'sw-TZ' : 'en-GB'
   const p = b.property, a = b.access || {}, first = b.fullName.split(' ')[0]
 
   // paper + dot grid + frame
@@ -67,7 +69,7 @@ async function draw(b, site) {
   ctx.fillStyle = C.gold; ctx.fillRect(10, 10, W - 20, 200); ctx.fillStyle = C.ink; ctx.fillRect(10, 210, W - 20, 6)
   logo(ctx, 70, 62, 96)
   fitText(ctx, 'HERITAGIA', 186, 136, 420, { size: 64 })
-  fitText(ctx, 'BOOKING CONFIRMATION', W - 70, 98, 520, { size: 30, weight: 800, condensed: false, align: 'right' })
+  fitText(ctx, T('BOOKING CONFIRMATION', 'UTHIBITISHO WA UHIFADHI'), W - 70, 98, 520, { size: 30, weight: 800, condensed: false, align: 'right' })
   fitText(ctx, b.ref, W - 70, 162, 520, { size: 58, align: 'right' })
 
   // greeting + PAID stamp
@@ -75,17 +77,17 @@ async function draw(b, site) {
   fitText(ctx, `KARIBU, ${first.toUpperCase()}`, 70, y, 820, { size: 124, color: C.ink })
   ctx.save(); ctx.translate(1030, 290); ctx.rotate(-0.12)
   box(ctx, -120, -62, 240, 112, 14, { fill: 'rgba(255,253,248,.95)', line: 0 }); ctx.lineWidth = 9; ctx.strokeStyle = C.green; ctx.beginPath(); ctx.roundRect(-120, -62, 240, 112, 14); ctx.stroke()
-  fitText(ctx, 'PAID', 0, 28, 200, { size: 84, color: C.green, align: 'center' }); ctx.restore()
+  fitText(ctx, T('PAID', 'IMELIPWA'), 0, 28, 200, { size: 84, color: C.green, align: 'center' }); ctx.restore()
   setFont(ctx, 600, 28, BODY); ctx.fillStyle = C.mute; ctx.textAlign = 'left'
-  ctx.fillText('Your stay is confirmed and paid in full. Show this confirmation at check-in.', 72, y + 58)
+  fitText(ctx, T('Your stay is confirmed and paid in full. Show this confirmation at check-in.', 'Malazi yako yamethibitishwa na kulipiwa kikamilifu. Onyesha uthibitisho huu unapoingia.'), 72, y + 58, W - 144, { weight: 600, size: 28, family: BODY, condensed: false, color: C.mute })
 
   // stay ticket
   y += 110
   const rows = [
-    ['Check-in', `${dayLong(b.checkIn)}${a.checkinTime ? ` · from ${a.checkinTime}` : ''}`],
-    ['Check-out', `${dayLong(b.checkOut)}${a.checkoutTime ? ` · by ${a.checkoutTime}` : ''}`],
-    ['Nights', String(b.nights)], ['Guests', String(b.guests)],
-    ['Rate', b.offer ? `${tzs(b.nightlyTzs)} / night (agreed offer)` : b.discountPct ? `${tzs(b.nightlyTzs)} / night (${b.discountPct}% long-stay discount)` : `${tzs(b.nightlyTzs)} / night`],
+    [T('Check-in', 'Kuingia'), `${dayLong(b.checkIn)}${a.checkinTime ? ` · ${T('from', 'kuanzia')} ${a.checkinTime}` : ''}`],
+    [T('Check-out', 'Kutoka'), `${dayLong(b.checkOut)}${a.checkoutTime ? ` · ${T('by', 'kabla ya')} ${a.checkoutTime}` : ''}`],
+    [T('Nights', 'Usiku'), String(b.nights)], [T('Guests', 'Wageni'), String(b.guests)],
+    [T('Rate', 'Bei'), `${tzs(b.nightlyTzs)} / ${T('night', 'usiku')}${b.offer ? T(' (agreed offer)', ' (ofa mliyokubaliana)') : b.discountPct ? T(` (${b.discountPct}% long-stay discount)`, ` (punguzo ${b.discountPct}%)`) : ''}`],
   ]
   setFont(ctx, 600, 30, BODY)
   const addr = a.address ? wrap(ctx, a.address, 640) : []
@@ -105,13 +107,13 @@ async function draw(b, site) {
     ry += 58
   }
   if (addr.length) {
-    setFont(ctx, 600, 30, BODY); ctx.fillStyle = C.mute; ctx.textAlign = 'left'; ctx.fillText('Address', L, ry)
+    setFont(ctx, 600, 30, BODY); ctx.fillStyle = C.mute; ctx.textAlign = 'left'; ctx.fillText(T('Address', 'Anwani'), L, ry)
     setFont(ctx, 800, 30, BODY); ctx.fillStyle = C.ink; ctx.textAlign = 'right'
     addr.forEach((line, i) => ctx.fillText(line, R, ry + i * 40)); ry += addr.length * 40 + 26
   }
   // total row
   ctx.fillStyle = C.gold; ctx.beginPath(); ctx.roundRect(L - 20, ry - 34, R - L + 40, 96, 18); ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = C.ink; ctx.stroke()
-  fitText(ctx, 'TOTAL PAID', L, ry + 28, 400, { size: 40 })
+  fitText(ctx, T('TOTAL PAID', 'JUMLA ILIYOLIPWA'), L, ry + 28, 400, { size: 40 })
   fitText(ctx, tzs(b.amountTzs), R, ry + 30, 520, { size: 64, align: 'right' })
   y += tH + 40
 
@@ -123,25 +125,25 @@ async function draw(b, site) {
     lines.forEach(([txt, bold], i) => { setFont(ctx, bold ? 800 : 600, bold ? 32 : 26, BODY); ctx.fillStyle = bold ? C.ink : C.mute; ctx.textAlign = 'left'
       ctx.fillText(wrap(ctx, txt, half - 60)[0] || '', x + 30, y + 94 + i * 38) })
   }
-  card(70, 'PAYMENT', [[b.paidAt ? `Paid ${eat(b.paidAt)}` : 'Paid', true], ['Mobile money via nTZS', false], [maskPhone(b.payment?.phone || b.phone), false]])
-  card(70 + half + 30, 'LEAD GUEST', [[b.fullName, true], [b.email, false], [`${b.guests} guest${b.guests > 1 ? 's' : ''} · ID verified at booking`, false]])
+  card(70, T('PAYMENT', 'MALIPO'), [[b.paidAt ? `${T('Paid', 'Imelipwa')} ${eat(b.paidAt)}` : T('Paid', 'Imelipwa'), true], [T('Mobile money via nTZS', 'Pesa ya simu kupitia nTZS'), false], [maskPhone(b.payment?.phone || b.phone), false]])
+  card(70 + half + 30, T('LEAD GUEST', 'MGENI MKUU'), [[b.fullName, true], [b.email, false], [T(`${b.guests} guest${b.guests > 1 ? 's' : ''} · ID verified at booking`, `Wageni ${b.guests} · kitambulisho kimehakikiwa`), false]])
   y += 190 + 36
 
   // house rules
   box(ctx, 70, y, W - 140, 120, 22, { fill: '#fdeeea', line: 0 }); ctx.lineWidth = 4; ctx.strokeStyle = C.red; ctx.beginPath(); ctx.roundRect(70, y, W - 140, 120, 22); ctx.stroke()
-  fitText(ctx, 'HOUSE RULES', 100, y + 48, 400, { size: 24, weight: 800, condensed: false, color: C.red })
-  fitText(ctx, 'No smoking  ·  No parties or events  ·  Registered guests only overnight', 100, y + 94, W - 200, { weight: 700, size: 30, family: BODY, condensed: false })
+  fitText(ctx, T('HOUSE RULES', 'SHERIA ZA NYUMBA'), 100, y + 48, 400, { size: 24, weight: 800, condensed: false, color: C.red })
+  fitText(ctx, T('No smoking  ·  No parties or events  ·  Registered guests only overnight', 'Hakuna sigara  ·  Hakuna sherehe wala hafla  ·  Wageni waliosajiliwa pekee hulala'), 100, y + 94, W - 200, { weight: 700, size: 30, family: BODY, condensed: false })
   y += 120 + 36
 
   // barcode + footer
   barcode(ctx, 70, y, W - 140, 44, b.ref)
   y += 84
   setFont(ctx, 800, 28, BODY); ctx.fillStyle = C.ink; ctx.textAlign = 'left'
-  ctx.fillText(`Support: ${site.support} (call or WhatsApp)`, 70, y)
+  ctx.fillText(T(`Support: ${site.support} (call or WhatsApp)`, `Msaada: ${site.support} (simu au WhatsApp)`), 70, y)
   ctx.textAlign = 'right'; ctx.fillText(site.host, W - 70, y)
   const small = { weight: 500, size: 23, family: BODY, condensed: false, color: C.mute }
-  fitText(ctx, 'Your door code and Wi-Fi password are on your private booking page and in your email — not on this document.', 70, y + 38, W - 140, small)
-  fitText(ctx, `Booking ${b.ref} · Issued ${eat(Date.now())} · Cancellation policy and damage terms: ${site.host}/#/policies`, 70, y + 68, W - 140, small)
+  fitText(ctx, T('Your door code and Wi-Fi password are on your private booking page and in your email — not on this document.', 'Namba ya mlango na nenosiri la Wi-Fi viko kwenye ukurasa wako binafsi wa uhifadhi na barua pepe — si kwenye hati hii.'), 70, y + 38, W - 140, small)
+  fitText(ctx, T(`Booking ${b.ref} · Issued ${eat(Date.now())} · Cancellation policy and damage terms: ${site.host}/#/policies`, `Uhifadhi ${b.ref} · Imetolewa ${eat(Date.now())} · Sera ya kughairi na masharti ya uharibifu: ${site.host}/#/policies`), 70, y + 68, W - 140, small)
   return cv
 }
 

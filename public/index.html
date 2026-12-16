@@ -30,14 +30,15 @@
     <div class="wrap">
       <a class="brand" href="#/"><img src="/icon.svg" width="40" height="40" alt="" /><b>Heritagia</b></a>
       <nav>
-        <a href="#/" data-nav="stays">Stays</a>
-        <a href="#/how" data-nav="how">How it works</a>
-        <a href="#/find" data-nav="find">My booking</a>
+        <a href="#/" data-nav="stays" data-sw="Malazi">Stays</a>
+        <a href="#/how" data-nav="how" data-sw="Jinsi inavyofanya kazi">How it works</a>
+        <a href="#/find" data-nav="find" data-sw="Uhifadhi wangu">My booking</a>
+        <button class="theme-btn lang-btn" id="lang-btn" type="button" aria-label="Badili kwenda Kiswahili">SW</button>
         <button class="theme-btn" id="theme-btn" type="button" aria-label="Switch to dark mode">
           <svg class="sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>
           <svg class="moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
         </button>
-        <a href="#/stays" class="btn gold small cta"><span class="hide-sm">Book a stay</span><span class="show-sm">Book</span></a>
+        <a href="#/stays" class="btn gold small cta"><span class="hide-sm" data-sw="Hifadhi sasa">Book a stay</span><span class="show-sm" data-sw="Hifadhi">Book</span></a>
       </nav>
     </div>
   </header>
@@ -46,14 +47,15 @@
     <div class="wrap">
       <a class="brand" href="#/"><img src="/icon.svg" width="30" height="30" alt="" /><b style="font-size:21px">Heritagia</b></a>
       <span class="mute">Kawe · Dar es Salaam &nbsp;/&nbsp; Dodoma</span>
-      <span class="foot-links"><a href="#/policies/cancellation">Cancellation</a> · <a href="#/policies/privacy">Privacy</a> · <a href="#/policies/damage">Damage terms</a></span>
-      <span>Support: <a id="support-footer" href="tel:+255693758590" style="font-weight:800">+255 693 758 590</a></span>
+      <span class="foot-links"><a href="#/policies/cancellation" data-sw="Kughairi">Cancellation</a> · <a href="#/policies/privacy" data-sw="Faragha">Privacy</a> · <a href="#/policies/damage" data-sw="Uharibifu">Damage terms</a></span>
+      <span class="foot-links foot-lang"><a href="#" data-lang="en">English</a> · <a href="#" data-lang="sw">Kiswahili</a></span>
+      <span><span data-sw="Msaada">Support</span>: <a id="support-footer" href="tel:+255693758590" style="font-weight:800">+255 693 758 590</a></span>
       <span class="mute">&copy; <span id="yr"></span> Heritagia</span>
     </div>
   </footer>
-  <a class="support-fab" id="support-fab" href="https://wa.me/255693758590" target="_blank" rel="noopener" aria-label="WhatsApp support">
+  <a class="support-fab" id="support-fab" href="https://wa.me/255693758590" target="_blank" rel="noopener" aria-label="WhatsApp support" data-sw-label="Msaada kwa WhatsApp">
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 0 1-12.4 7.5L3.5 21l1.5-4.4A8.5 8.5 0 1 1 20.5 12z"/></svg>
-    <span>Help</span>
+    <span data-sw="Msaada">Help</span>
   </a>
   <script type="module" src="/app.js"></script>
 </body>

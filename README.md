@@ -59,6 +59,13 @@ Cancellation, privacy and damage pages live at `#/policies/cancellation`, `#/pol
 Edit the wording and numbers in `public/policies.js`. Guests agree to them at checkout. The daily cron deletes ID photos 90 days
 after check-out (7 days for unpaid bookings), as the privacy notice promises.
 
+## English and Kiswahili
+
+The site, policies, downloadable confirmation, error messages and guest emails come in both languages. Phones set to Swahili start in Kiswahili; the **SW / EN** button in the header (and the footer links) switches, and the choice is remembered. Each booking and offer stores the guest's language, so their emails follow it. Host emails and `/admin` stay in English.
+
+- Site text sits side by side in the code as `L('English', 'Kiswahili')` (`public/app.js`, `public/i18n.js`); policies are in `public/policies.js` (`POLICIES_SW`); server error messages in `server/i18n.js`.
+- Each stay's tagline, description and check-in instructions have Kiswahili fields in `/admin → Stays & access`. Leave one blank to show the English.
+
 ## Map pin
 
 Each stay can show a public map of the building (Admin → Stays → latitude/longitude; blank = no map). The private Google Maps

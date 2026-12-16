@@ -133,6 +133,12 @@ CREATE TABLE IF NOT EXISTS offers (
   decided_at BIGINT
 );
 CREATE INDEX IF NOT EXISTS offers_created ON offers(created_at);
+-- Swahili: stay texts shown when a guest picks Kiswahili, and each guest's language for their emails
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS tagline_sw TEXT;
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS description_sw TEXT;
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS checkin_notes_sw TEXT;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS lang TEXT NOT NULL DEFAULT 'en';
+ALTER TABLE offers ADD COLUMN IF NOT EXISTS lang TEXT NOT NULL DEFAULT 'en';
 
 CREATE TABLE IF NOT EXISTS outbox (
   id BIGSERIAL PRIMARY KEY,
@@ -152,6 +158,25 @@ const KAWE_PIN = {
   url: 'https://www.google.com/maps/place/Samia+apartments/@-6.7403576,39.2334652,17z/data=!3m1!4b1!4m6!3m5!1s0x185c4f003d903763:0xe59d732a2cbcc806!8m2!3d-6.7403576!4d39.2334652!16s%2Fg%2F11m_36s8g1',
 }
 export const SUPPORT_PHONE = process.env.SUPPORT_PHONE || '+255 693 758 590'
+
+// Swahili versions of the seeded texts, filled in once; edit them in /admin
+const SEED_SW = {
+  kawe: {
+    tagline_sw: 'Chumba kimoja tulivu, dakika chache kutoka ufukwe wa Kawe.',
+    description_sw: 'Apartment angavu ya chumba kimoja cha kulala huko Kawe, yenye huduma kamili. Pumzika kwenye kiyoyozi, oga maji ya moto, egesha gari ndani ya eneo lenye geti na ulinzi, na endelea kuwasiliana kupitia Wi-Fi ya kasi. Inafaa kwa safari za kikazi, wanandoa na wanaosafiri peke yao.',
+    checkin_notes_sw: 'Onyesha namba yako ya uhifadhi kwa mlinzi getini. Namba ya chumba chako iko kwenye kisanduku cha funguo karibu na mlango; ingiza namba ya siri ya mlango kisha bonyeza kitufe cha kufuli.',
+  },
+  dodoma: {
+    tagline_sw: 'Vyumba vitatu vya kulala makao makuu — nafasi tele kwa familia na timu.',
+    description_sw: 'Apartment kubwa ya vyumba vitatu vya kulala yenye jiko kamili, sebule yenye TV na nafasi kwa kundi zima. Kiyoyozi na hita kila chumba, maegesho binafsi na ulinzi saa 24.',
+    checkin_notes_sw: 'Onyesha namba yako ya uhifadhi kwa walinzi unapowasili. Ingiza namba ya siri ya mlango kwenye kibodi kisha bonyeza kitufe cha kufuli.',
+  },
+  test: {
+    tagline_sw: 'Tangazo lililofichwa la kujaribu malipo halisi kwa kiasi kidogo.',
+    description_sw: 'Malazi haya hayaonyeshwi kwenye tovuti na si apartment halisi. Yahifadhi ili kujaribu mchakato mzima: uhakiki wa kitambulisho, malipo halisi ya TZS 1,000 kwa simu, na maelezo ya kuingia yanayofuata.',
+    checkin_notes_sw: 'Huu ulikuwa uhifadhi wa majaribio. Katika malazi halisi, maelekezo yako ya kuingia yanaonekana hapa.',
+  },
+}
 
 const AMEN_COMMON = ['ac', 'heater', 'wifi', 'parking', 'security', 'hot_water']
 const SEED = [
@@ -205,6 +230,8 @@ export function ready() {
     }
     await sql`UPDATE properties SET host_phone = ${SUPPORT_PHONE}, host_name = 'Heritagia Support' WHERE host_phone = '+255 700 000 000'`
     // Kawe's pin, set once; edit or clear it in /admin
+    for (const [id, t] of Object.entries(SEED_SW))
+      await sql`UPDATE properties SET tagline_sw = ${t.tagline_sw}, description_sw = ${t.description_sw}, checkin_notes_sw = ${t.checkin_notes_sw} WHERE id = ${id} AND tagline_sw IS NULL`
     await sql`UPDATE properties SET lat = ${KAWE_PIN.lat}, lng = ${KAWE_PIN.lng}, maps_url = ${KAWE_PIN.url} WHERE id = 'kawe' AND lat IS NULL`
   })().catch(e => { readyP = null; throw e })
 }

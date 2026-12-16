@@ -500,3 +500,8 @@ footer .wrap { display: flex; justify-content: space-between; align-items: cente
 [data-theme="dark"] .map-card iframe { filter: invert(.9) hue-rotate(180deg) saturate(.7); }
 [data-theme="dark"] .sheet-back, [data-theme="dark"] .lightbox { background: rgba(0,0,0,.75); }
 [data-theme="dark"] .day.in-range { background: color-mix(in srgb, var(--gold) 28%, var(--paper)); color: var(--ink); }
+
+/* ---------- language switch ---------- */
+.lang-btn { font-family: var(--display); font-weight: 900; font-size: 14px; letter-spacing: .04em; }
+.lang-btn:hover { transform: none; background: var(--gold); color: #141414; }
+.foot-lang a.on { text-decoration: none; background: var(--gold); color: #141414; padding: 1px 6px; border-radius: 6px; }
