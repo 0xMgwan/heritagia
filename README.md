@@ -40,7 +40,7 @@ Collections go into the platform wallet with `endUser.reference = <booking ref>`
 
 ## Deploy on Vercel
 1. Import `0xMgwan/heritagia` in Vercel. `vercel.json` handles the rest: static site from `public/`, the API as one Function (`api/index.js`), and a daily cron.
-2. **Storage → Create → Neon Postgres** and connect it to the project (this sets `DATABASE_URL`). Tables and the two stays are created on the first request.
+2. **Storage → Create → Neon Postgres**, region **AWS Europe (Frankfurt)** to match the app (`fra1` in `vercel.json`), and connect it to the project (this sets `DATABASE_URL`). Tables and the two stays are created on the first request.
 3. Add the environment variables from `.env.example`: `ADMIN_KEY`, `SITE_URL`, `CRON_SECRET`, `NTZS_API_KEY`, `NTZS_WEBHOOK_SECRET`, and optionally `RESEND_API_KEY`, `EMAIL_FROM`, `REQUIRE_KYC_APPROVAL`.
 4. In the nTZS dashboard set the webhook to `https://<domain>/api/webhooks/ntzs`.
 
