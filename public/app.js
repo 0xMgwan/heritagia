@@ -2,6 +2,9 @@ import { icon, illustration } from './art.js'
 import { quote, DISCOUNTS, MAX_ONLINE_NIGHTS } from './pricing.js'
 import { POLICIES, UPDATED, CANCEL } from './policies.js'
 
+// Shareable links (/stay/kawe) carry link-preview tags from the server; the app itself runs on #/ routes.
+{ const m = /^\/stay\/([\w-]+)\/?$/.exec(location.pathname); if (m) history.replaceState(null, '', `/${location.search}#/stay/${m[1]}`) }
+
 const $app = document.getElementById('app')
 document.getElementById('yr').textContent = new Date().getFullYear()
 
@@ -442,7 +445,8 @@ async function stayPage(id, q) {
       <div>
         ${gallery(p)}
         <span class="kicker" style="margin-top:28px">${icon('pin', 14)} ${esc(p.area)}, ${esc(p.city)}</span>
-        <h1 class="display stay-title" style="margin-top:14px">${esc(p.name)}</h1>
+        <div class="title-row"><h1 class="display stay-title" style="margin-top:14px">${esc(p.name)}</h1>
+          <button class="btn small share-btn" id="share" aria-label="Share this stay">${icon('share', 16)} Share</button></div>
         <div class="facts-row">
           <div class="fact">${icon('bed')} <b>${p.bedrooms}</b> bedroom${p.bedrooms > 1 ? 's' : ''}</div>
           <div class="fact">${icon('bath')} <b>${p.bathrooms}</b> bathroom${p.bathrooms > 1 ? 's' : ''}</div>
@@ -519,6 +523,11 @@ async function stayPage(id, q) {
     location.hash = `#/book/${p.id}?in=${state.start}&out=${state.end}&g=${state.guests}`
   }
   document.getElementById('offer-btn').onclick = () => offerSheet(p, state)
+  document.getElementById('share').onclick = async () => {
+    const url = `${location.origin}/stay/${p.id}`
+    if (navigator.share) { try { await navigator.share({ title: `${p.name}, ${p.area} — Heritagia`, text: `${p.name} in ${p.area}: ${tzs(p.priceTzs)} a night`, url }) } catch {} }
+    else copy(url, 'Link')
+  }
   bindGallery(p)
   update()
 }

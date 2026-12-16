@@ -1,0 +1,80 @@
+<!doctype html>
+<!-- Share-image design (1200x630). Rendered by scripts/make-og.mjs: `node scripts/make-og.mjs` -->
+<html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=block" rel="stylesheet">
+<style>
+  :root { --gold:#f5b800; --red:#e5452b; --green:#12805c; --mint:#7ed6a8; --sky:#8ec1ff; --pink:#ff9fb6; --bg:#f6f1e6; --paper:#fffdf8; --ink:#141414; --mute:#5c574e;
+    --display:'Archivo', sans-serif; --body:'Plus Jakarta Sans', sans-serif; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1200px; height: 630px; overflow: hidden; }
+  body { font-family: var(--body); color: var(--ink); -webkit-font-smoothing: antialiased; position: relative;
+    background: radial-gradient(rgba(20,20,20,.08) 1.2px, transparent 1.5px) 0 0 / 24px 24px, var(--bg); }
+  .frame { position: absolute; inset: 0; border: 10px solid var(--ink); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 18px; background: repeating-linear-gradient(90deg, var(--gold) 0 60px, var(--red) 60px 120px, var(--green) 120px 180px, var(--sky) 180px 240px); border-top: 4px solid var(--ink); }
+  .brand { display: flex; align-items: center; gap: 14px; font-family: var(--display); font-stretch: 100%; font-weight: 900; font-size: 34px; letter-spacing: .04em; text-transform: uppercase; }
+  .brand img { width: 58px; height: 58px; }
+  .display { font-family: var(--display); font-stretch: 68%; font-weight: 900; text-transform: uppercase; line-height: .86; letter-spacing: -.005em; }
+  .hl { color: var(--gold); text-shadow: 5px 5px 0 var(--ink); -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; }
+  .kicker { display: inline-flex; align-items: center; gap: 10px; font-family: var(--display); font-stretch: 90%; font-weight: 800; font-size: 19px; letter-spacing: .12em; text-transform: uppercase; padding: 9px 18px; border: 3px solid var(--ink); border-radius: 999px; background: var(--paper); }
+  .kicker i { width: 12px; height: 12px; border-radius: 50%; background: var(--green); border: 2px solid var(--ink); }
+  .chips { display: flex; gap: 10px; flex-wrap: wrap; }
+  .chip { display: inline-flex; align-items: center; padding: 8px 16px; border-radius: 999px; font-size: 19px; font-weight: 800; background: var(--paper); border: 3px solid var(--ink); white-space: nowrap; }
+  .card { position: absolute; background: var(--paper); border: 5px solid var(--ink); border-radius: 26px; overflow: hidden; box-shadow: 10px 10px 0 var(--ink); }
+  .card img, .card svg { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .card .ph { position: relative; height: 100%; }
+  .card .ph img { filter: saturate(1.08) contrast(1.05) sepia(.06); }
+  .card .ph::after { content: ''; position: absolute; inset: 0; background: radial-gradient(rgba(20,20,20,.10) 1px, transparent 1.3px) 0 0 / 5px 5px, linear-gradient(160deg, rgba(245,184,0,.10), transparent 45%, rgba(229,69,43,.08)); mix-blend-mode: multiply; }
+  .card .label { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; background: var(--paper); border-top: 4px solid var(--ink);
+    font-family: var(--display); font-stretch: 80%; font-weight: 900; font-size: 26px; text-transform: uppercase; }
+  .stamp { white-space: nowrap; position: absolute; font-family: var(--display); font-weight: 900; font-stretch: 78%; text-transform: uppercase; color: var(--red); border: 5px solid var(--red); padding: 8px 18px 10px; line-height: .95;
+    background: rgba(255,253,248,.94); border-radius: 10px; font-size: 44px; text-align: center; }
+  .stamp small { display: block; font-size: 17px; letter-spacing: .1em; margin-top: 4px; }
+  .price { white-space: nowrap; display: inline-flex; align-items: baseline; gap: 12px; padding: 14px 22px; background: var(--gold); border: 4px solid var(--ink); border-radius: 18px; box-shadow: 7px 7px 0 var(--ink); }
+  .price b { font-family: var(--display); font-stretch: 75%; font-weight: 900; font-size: 54px; line-height: 1; }
+  .price span { font-weight: 800; font-size: 22px; }
+  .tape { position: absolute; width: 130px; height: 34px; background: rgba(245,184,0,.75); border: 2px solid rgba(20,20,20,.25); z-index: 3; }
+</style></head>
+<body>
+<div id="root"></div>
+<div class="bar"></div><div class="frame"></div>
+<script type="module">
+  import { illustration } from '/art.js'
+  const q = new URLSearchParams(location.search), d = JSON.parse(q.get('d'))
+  const pic = (p, label, extra = '') => p.photo
+    ? `<div class="ph"><img src="${p.photo}"></div>${label ? `<div class="label">${label}</div>` : ''}`
+    : `${illustration(p.id, p.color)}${label ? `<div class="label">${label}</div>` : ''}`
+  const root = document.getElementById('root')
+
+  if (d.kind === 'home') {
+    const [a, b] = d.stays
+    root.innerHTML = `
+      <div style="position:absolute;left:64px;top:56px;width:640px">
+        <div class="brand"><img src="/icon.svg">Heritagia</div>
+        <h1 class="display" style="font-size:132px;margin-top:34px">Stay like<br>you <span class="hl">belong</span><br>here.</h1>
+        <div class="chips" style="margin-top:32px"><span class="chip">Kawe · Dar es Salaam</span><span class="chip">Dodoma</span><span class="chip" style="background:var(--mint)">Pay by mobile money</span></div>
+      </div>
+      <div class="card" style="left:742px;top:60px;width:400px;height:300px;transform:rotate(4deg)">${pic(a, '')}<span class="chip" style="position:absolute;left:16px;top:16px;background:var(--ink);color:var(--paper)">${a.area} · ${a.beds} bed</span></div>
+      <div class="tape" style="left:880px;top:44px;transform:rotate(4deg)"></div>
+      <div class="card" style="left:690px;top:300px;width:380px;height:270px;transform:rotate(-5deg)">${pic(b, `<span>${b.area}</span><span style="font-size:20px">${b.beds} bed</span>`)}</div>
+      <div class="stamp" style="left:880px;top:420px;transform:rotate(-8deg);font-size:38px">From<br>TZS ${a.price}<small>per night</small></div>`
+  } else {
+    const p = d.stay, alt = d.stay.photo2
+    root.innerHTML = `
+      <div style="position:absolute;left:64px;top:56px;width:560px">
+        <div class="brand" style="font-size:28px"><img src="/icon.svg" style="width:48px;height:48px">Heritagia</div>
+        <div class="kicker" style="margin-top:26px"><i></i>${p.where}</div>
+        <h1 class="display" style="font-size:${p.name.length > 18 ? 96 : 108}px;margin-top:16px">${p.name.replace(/(\S+)$/, '<span class="hl">$1</span>')}</h1>
+        <div class="chips" style="margin-top:22px">${p.facts.slice(0, 4).map(f => `<span class="chip">${f}</span>`).join('')}</div>
+        <div style="margin-top:26px"><div class="price"><b>TZS ${p.price}</b><span>/ night</span></div></div>
+        <div style="margin-top:16px;font-weight:800;font-size:21px">Up to 15% off long stays · Pay by mobile money</div>
+      </div>
+      <div class="card" style="left:660px;top:${alt ? 52 : 92}px;width:480px;height:${alt ? 360 : 420}px;transform:rotate(3deg)">${pic(p, '')}</div>
+      <div class="tape" style="left:840px;top:${alt ? 36 : 76}px;transform:rotate(3deg)"></div>
+      ${alt ? `<div class="card" style="left:618px;top:330px;width:270px;height:230px;transform:rotate(-6deg)"><div class="ph"><img src="${alt}"></div></div>` : ''}
+      <div class="stamp" style="left:${alt ? 880 : 840}px;top:${alt ? 450 : 480}px;transform:rotate(-7deg);font-size:30px">Book online<small>door code after payment</small></div>`
+  }
+  await document.fonts.ready
+  await Promise.all([...document.images].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r })))
+  document.title = 'ready'
+</script>
+</body></html>

@@ -1,6 +1,7 @@
 // Heritagia API: one Node request handler for /api/*. Vercel runs it as a Function (api/index.js);
 // server/local.js wraps it with a static file server for local dev and self-hosting.
 import crypto from 'node:crypto'
+import fs from 'node:fs'
 import { sql, ready, SUPPORT_PHONE } from './db.js'
 import { quote, DISCOUNTS, MAX_ONLINE_NIGHTS } from '../public/pricing.js'
 import { ApiError, startPayment, refreshBookingPayments, refreshAllPending, verifyNtzsWebhook, onNtzsWebhook, paymentsInfo, normalizePhone, advanceTestMode } from './payments.js'
@@ -377,11 +378,36 @@ function sendJson(res, status, data) {
   res.end(JSON.stringify(data))
 }
 
-/** Handles /api/* requests. */
+// ---------------------------------------------------------------- share pages
+// /stay/<id> is the shareable link for a stay: the page with that stay's title, description and
+// preview image (WhatsApp, Facebook and X don't see #/ routes), which then opens #/stay/<id>.
+let indexHtml = null
+const attr = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+async function sharePage(req, res, id) {
+  indexHtml ??= fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8')
+  const base = (process.env.SITE_URL || `https://${req.headers['x-forwarded-host'] || req.headers.host}`).replace(/\/$/, '')
+  const p = await one(sql`SELECT * FROM properties WHERE id = ${id} AND active = 1`)
+  if (!p) { res.writeHead(302, { location: '/' }); return res.end() }
+  const og = fs.existsSync(new URL(`../public/og/${p.id}.jpg`, import.meta.url)) ? `${base}/og/${p.id}.jpg` : `${base}/og/home.jpg`
+  const title = `${p.name.includes(p.area) ? p.name : `${p.name}, ${p.area}`} — TZS ${Number(p.price_tzs).toLocaleString('en-US')} a night | Heritagia`
+  const desc = `${p.bedrooms}-bedroom serviced apartment in ${p.area}, ${p.city}. ${p.tagline} Book online, pay by mobile money, get your door code instantly.`
+  const tags = [['og:type', 'website'], ['og:site_name', 'Heritagia'], ['og:title', title], ['og:description', desc], ['og:url', `${base}/stay/${p.id}`],
+    ['og:image', og], ['og:image:width', '1200'], ['og:image:height', '630'], ['og:image:alt', `${p.name} in ${p.area}`]]
+    .map(([k, v]) => `<meta property="${k}" content="${attr(v)}" />`).join('\n  ') + '\n  <meta name="twitter:card" content="summary_large_image" />'
+  const html = indexHtml.replace(/<!--og-->[\s\S]*?<!--\/og-->/, tags)
+    .replace(/<title>[^<]*<\/title>/, `<title>${attr(title)}</title>`)
+    .replace(/<meta name="description" content="[^"]*"/, `<meta name="description" content="${attr(desc)}"`)
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=0, s-maxage=300', 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin' })
+  res.end(html)
+}
+
+/** Handles /api/* requests (and /stay/<id> share pages). */
 export default async function handler(req, res) {
   const url = new URL(req.url, 'http://x')
   try {
     await ready()
+    const share = /^\/stay\/([\w-]+)\/?$/.exec(url.pathname)
+    if (share && req.method === 'GET') return await sharePage(req, res, share[1])
     if (url.pathname === '/api/webhooks/ntzs' && req.method === 'POST') {
       const raw = await readBody(req, 100_000)
       if (!verifyNtzsWebhook(raw, req.headers['x-webhook-signature'], req.headers['x-webhook-timestamp'])) return sendJson(res, 400, { error: 'invalid signature' })

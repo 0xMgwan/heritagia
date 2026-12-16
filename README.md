@@ -64,6 +64,12 @@ after check-out (7 days for unpaid bookings), as the privacy notice promises.
 Each stay can show a public map of the building (Admin → Stays → latitude/longitude; blank = no map). The private Google Maps
 link is sent with the access details after payment.
 
+## Link previews (WhatsApp, Facebook, X)
+
+Share the landing page (`/`) or a stay as `/stay/kawe`, `/stay/dodoma`. Those links carry a 1200×630 preview image from
+`public/og/`, then open the stay. To redesign or update the images (e.g. when Dodoma photos arrive), edit
+`scripts/og/template.html` / `scripts/make-og.mjs` and run `node scripts/make-og.mjs` (needs Google Chrome).
+
 ## Admin (`/admin`)
 - Revenue, paid bookings, nights sold, and IDs waiting for review.
 - Bookings: view ID and selfie, approve or reject KYC, resend access details, set a per-booking door code, cancel (which frees the dates).

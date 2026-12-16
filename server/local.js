@@ -8,7 +8,7 @@ import { paymentsInfo, refreshAllPending } from './payments.js'
 
 const PORT = Number(process.env.PORT || 8080)
 const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public')
-const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' }
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.json': 'application/json' }
 
 function serveStatic(res, pathname) {
   let rel = decodeURIComponent(pathname)
@@ -22,7 +22,7 @@ function serveStatic(res, pathname) {
 
 http.createServer((req, res) => {
   const { pathname } = new URL(req.url, 'http://x')
-  if (pathname.startsWith('/api/')) return handler(req, res)
+  if (pathname.startsWith('/api/') || /^\/stay\/[\w-]+\/?$/.test(pathname)) return handler(req, res)
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end() }
   serveStatic(res, pathname)
 }).listen(PORT, () => {
