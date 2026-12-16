@@ -101,6 +101,38 @@ ALTER TABLE properties ADD COLUMN IF NOT EXISTS listed INT NOT NULL DEFAULT 1;  
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS photos JSONB NOT NULL DEFAULT '[]';
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS nightly_tzs BIGINT;
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS discount_pct INT NOT NULL DEFAULT 0;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS offer_id TEXT;
+-- public map pin for the building (the unit and door stay private)
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS lat DOUBLE PRECISION;
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS lng DOUBLE PRECISION;
+-- ID photos are deleted after the stay (see the privacy notice), so they may be empty
+ALTER TABLE kyc ALTER COLUMN id_front DROP NOT NULL;
+ALTER TABLE kyc ALTER COLUMN selfie DROP NOT NULL;
+ALTER TABLE kyc ADD COLUMN IF NOT EXISTS purged_at BIGINT;
+-- "Make an offer": a guest proposes a nightly price, the host accepts, counters or declines
+CREATE TABLE IF NOT EXISTS offers (
+  id TEXT PRIMARY KEY,
+  token TEXT NOT NULL,
+  property_id TEXT NOT NULL REFERENCES properties(id),
+  check_in TEXT NOT NULL,
+  check_out TEXT NOT NULL,
+  nights INT NOT NULL,
+  guests INT NOT NULL,
+  list_nightly BIGINT NOT NULL,     -- what the site quoted (after any long-stay discount)
+  offer_nightly BIGINT NOT NULL,    -- what the guest proposed
+  final_nightly BIGINT,             -- accepted or countered price
+  full_name TEXT NOT NULL,
+  email TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',   -- pending | accepted | countered | declined | booked
+  admin_note TEXT NOT NULL DEFAULT '',
+  expires_at BIGINT,
+  booking_ref TEXT,
+  created_at BIGINT NOT NULL,
+  decided_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS offers_created ON offers(created_at);
 
 CREATE TABLE IF NOT EXISTS outbox (
   id BIGSERIAL PRIMARY KEY,
@@ -115,6 +147,10 @@ CREATE TABLE IF NOT EXISTS outbox (
 );
 `
 
+const KAWE_PIN = {
+  lat: -6.7403576, lng: 39.2334652,
+  url: 'https://www.google.com/maps/place/Samia+apartments/@-6.7403576,39.2334652,17z/data=!3m1!4b1!4m6!3m5!1s0x185c4f003d903763:0xe59d732a2cbcc806!8m2!3d-6.7403576!4d39.2334652!16s%2Fg%2F11m_36s8g1',
+}
 export const SUPPORT_PHONE = process.env.SUPPORT_PHONE || '+255 693 758 590'
 
 const AMEN_COMMON = ['ac', 'heater', 'wifi', 'parking', 'security', 'hot_water']
@@ -168,5 +204,7 @@ export function ready() {
         ON CONFLICT (id) DO UPDATE SET photos = EXCLUDED.photos`
     }
     await sql`UPDATE properties SET host_phone = ${SUPPORT_PHONE}, host_name = 'Heritagia Support' WHERE host_phone = '+255 700 000 000'`
+    // Kawe's pin, set once; edit or clear it in /admin
+    await sql`UPDATE properties SET lat = ${KAWE_PIN.lat}, lng = ${KAWE_PIN.lng}, maps_url = ${KAWE_PIN.url} WHERE id = 'kawe' AND lat IS NULL`
   })().catch(e => { readyP = null; throw e })
 }

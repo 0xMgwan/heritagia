@@ -41,6 +41,7 @@ function draw() {
       <div class="stat"><small>Nights sold</small><b>${s.nights}</b></div>
       <div class="stat"><small>Awaiting payment</small><b>${s.awaiting}</b></div>
       <div class="stat" style="background:${s.pendingKyc ? 'var(--gold)' : 'var(--paper)'}"><small>IDs to review</small><b>${s.pendingKyc}</b></div>
+      <div class="stat" style="background:${s.pendingOffers ? 'var(--gold)' : 'var(--paper)'}"><small>Offers to answer</small><b>${s.pendingOffers}</b></div>
     </div>
     <div class="row" style="flex-wrap:wrap;margin-bottom:18px">
       <span class="chip ${pay.provider === 'ntzs' ? (pay.livemode ? 'green' : 'gold') : 'red'}">Payments: ${pay.provider ? (pay.provider === 'ntzs' ? 'nTZS ' + (pay.livemode ? 'LIVE' : 'test') : 'demo') : 'off'}</span>
@@ -48,13 +49,13 @@ function draw() {
       ${pay.provider === 'ntzs' && !pay.livemode ? '<button class="btn small" id="advance">Settle test payments now</button>' : ''}
       <span class="grow"></span><button class="btn small" id="refresh">Refresh</button>
     </div>
-    <div class="tabs seg">${[['bookings', 'Bookings'], ['stays', 'Stays & access'], ['outbox', 'Emails']].map(([v, l]) => `<button data-tab="${v}" class="${tab === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="tabs seg">${[['bookings', 'Bookings'], ['offers', `Offers${s.pendingOffers ? ` (${s.pendingOffers})` : ''}`], ['stays', 'Stays & access'], ['outbox', 'Emails']].map(([v, l]) => `<button data-tab="${v}" class="${tab === v ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div id="panel"></div>`
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; draw() })
   document.getElementById('refresh').onclick = load
   const adv = document.getElementById('advance')
   if (adv) adv.onclick = async () => { try { await api('/api/admin/testmode/advance', { method: 'POST', body: {} }); toast('Test payments advanced'); load() } catch (e) { toast(e.message) } }
-  ;({ bookings, stays, outbox })[tab]()
+  ;({ bookings, offers, stays, outbox })[tab]()
 }
 
 function bookings() {
@@ -95,6 +96,42 @@ function bookings() {
   })
 }
 
+const offerChip = o => { const st = o.expired ? 'expired' : o.status; return `<span class="chip ${{ pending: 'gold', accepted: 'green', countered: 'gold', booked: 'green', declined: 'red' }[st] ?? ''}">${esc(st)}</span>` }
+function offers() {
+  const rows = data.offers
+  document.getElementById('panel').innerHTML = rows.length ? `<div class="scroll"><table>
+    <tr><th>Offer</th><th>Guest</th><th>Stay</th><th>Price / night</th><th>Status</th><th>Answer</th></tr>
+    ${rows.map(o => {
+      const pct = Math.round((1 - o.offer_nightly / o.list_nightly) * 100)
+      return `<tr>
+      <td><b>${esc(o.id)}</b><small>${when(o.created_at)}</small></td>
+      <td><b>${esc(o.full_name)}</b><small>${esc(o.email)}</small><small><a href="https://wa.me/${esc(o.phone)}" target="_blank" rel="noopener">WhatsApp +${esc(o.phone)}</a></small>${o.note ? `<small>“${esc(o.note)}”</small>` : ''}</td>
+      <td><b>${esc(o.property_name)}</b><small>${esc(o.check_in)} → ${esc(o.check_out)}</small><small>${o.nights} nights · ${o.guests} guests</small></td>
+      <td><b>${tzs(o.offer_nightly)}</b><small>site price ${tzs(o.list_nightly)} (−${pct}%)</small><small>total ${tzs(o.offer_nightly * o.nights)} vs ${tzs(o.list_nightly * o.nights)}</small>
+        ${o.final_nightly && o.final_nightly !== o.offer_nightly ? `<small><b>Countered at ${tzs(o.final_nightly)}</b></small>` : ''}</td>
+      <td>${offerChip(o)}${o.expires_at && !o.expired && o.status !== 'booked' ? `<small>valid until ${when(o.expires_at)}</small>` : ''}${o.booking_ref ? `<small>booking ${esc(o.booking_ref)}</small>` : ''}${o.admin_note ? `<small>Note: ${esc(o.admin_note)}</small>` : ''}</td>
+      <td><div class="acts">${o.status === 'booked' ? '' : `
+        <button class="btn small green" data-offer="accept" data-id="${esc(o.id)}">Accept</button>
+        <button class="btn small" data-offer="counter" data-id="${esc(o.id)}" data-list="${o.list_nightly}" data-offered="${o.offer_nightly}">Counter</button>
+        ${o.status !== 'declined' ? `<button class="btn small red" data-offer="decline" data-id="${esc(o.id)}">Decline</button>` : ''}`}</div></td></tr>` }).join('')}</table></div>
+    <p class="mute" style="margin-top:12px;font-size:13px;font-weight:600">Accepting or countering emails the guest a link to book at that price, valid for 48 hours. Dates aren't held until they pay.</p>`
+    : '<div class="card empty"><b>No offers yet.</b><p class="mute">Guests can make an offer from any stay page once they pick dates.</p></div>'
+  document.querySelectorAll('[data-offer]').forEach(b => b.onclick = async () => {
+    const id = b.dataset.id, action = b.dataset.offer, body = { action }
+    if (action === 'counter') {
+      const mid = Math.round((Number(b.dataset.list) + Number(b.dataset.offered)) / 2 / 1000) * 1000
+      const v = prompt(`Counter price per night (TZS). They offered ${tzs(b.dataset.offered)}; the site price is ${tzs(b.dataset.list)}.`, mid)
+      if (v === null) return
+      body.nightlyTzs = Number(String(v).replace(/[^\d]/g, ''))
+    }
+    if (action === 'decline' && !confirm(`Decline ${id}? The guest gets a polite email.`)) return
+    const note = prompt('Optional note to the guest (leave empty for none):', '')
+    if (note === null) return
+    body.note = note
+    try { await api(`/api/admin/offers/${id}`, { method: 'POST', body }); toast(action === 'decline' ? 'Declined — guest emailed' : 'Sent — guest emailed a booking link'); load() } catch (e) { toast(e.message) }
+  })
+}
+
 function lightbox(src) { const l = Object.assign(document.createElement('div'), { className: 'lightbox', innerHTML: `<img src="${src}" alt="">` }); l.onclick = () => l.remove(); document.body.append(l) }
 
 const FIELDS = [
@@ -102,7 +139,8 @@ const FIELDS = [
   ['bedrooms', 'Bedrooms', 'number'], ['bathrooms', 'Bathrooms', 'number'], ['active', 'Bookable (1 = yes, 0 = closed)', 'number'],
   ['listed', 'Shown on site (0 = link only)', 'number'],
   ['tagline', 'Tagline', 'text', 'wide'], ['description', 'Description', 'area', 'wide'],
-  ['address', 'Address (private)', 'text', 'wide'], ['maps_url', 'Google Maps link (private)', 'text', 'wide'],
+  ['address', 'Address (private)', 'text', 'wide'], ['maps_url', 'Google Maps link (private, sent after payment)', 'text', 'wide'],
+  ['lat', 'Map pin latitude (public, blank = no map)'], ['lng', 'Map pin longitude (public)'],
   ['door_code', 'Door code (private)'], ['wifi_ssid', 'Wi-Fi network (private)'], ['wifi_password', 'Wi-Fi password (private)'],
   ['checkin_time', 'Check-in from'], ['checkout_time', 'Check-out by'], ['host_phone', 'Host phone'], ['host_name', 'Host name'],
   ['checkin_notes', 'Check-in instructions (private)', 'area', 'wide'],

@@ -406,3 +406,50 @@ footer .wrap { display: flex; justify-content: space-between; align-items: cente
   .lcd-num { font-size: 40px; } .lcd-num.long { font-size: 32px; } .device { padding: 18px; } .keys { gap: 10px; } .keys .key { height: 52px; }
   .g-thumb { width: 96px; }
 }
+
+/* ---------- make an offer ---------- */
+.offer-btn { margin-top: 10px; background: var(--paper); }
+.offer-btn:disabled { opacity: .45; }
+.sheet-back { position: fixed; inset: 0; z-index: 90; background: rgba(20,20,20,.55); display: grid; place-items: center; padding: 18px; overflow-y: auto; animation: fade .2s; }
+.sheet { position: relative; width: min(560px, 100%); max-height: calc(100vh - 36px); overflow-y: auto; background: var(--paper); }
+.sheet-x { position: absolute; right: 16px; top: 16px; }
+.offer-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 18px 0; }
+.offer-compare > div { border: 2.5px solid var(--ink); border-radius: 16px; padding: 12px 14px; display: grid; gap: 2px; }
+.offer-compare b { font-family: var(--display); font-stretch: 80%; font-weight: 900; font-size: 26px; }
+.offer-compare small { font-weight: 700; color: var(--mute); font-size: 12.5px; }
+.offer-compare .you { background: var(--gold); box-shadow: 4px 4px 0 var(--ink); }
+.offer-compare .you small { color: var(--ink); }
+.o-quick { cursor: pointer; }
+.offer-wait { display: flex; align-items: center; gap: 10px; margin-top: 26px; font-weight: 700; color: var(--mute); }
+.stamp.gold { color: #8a6400; border-color: var(--gold); }
+@keyframes fade { from { opacity: 0 } }
+
+/* ---------- map ---------- */
+.map-card { border: var(--line); border-radius: 22px; overflow: hidden; box-shadow: var(--shadow); background: var(--paper); }
+.map-frame { position: relative; height: 300px; border-bottom: var(--line); background: color-mix(in srgb, var(--mint) 35%, var(--paper));
+  background-image: linear-gradient(rgba(20,20,20,.07) 2px, transparent 2px), linear-gradient(90deg, rgba(20,20,20,.07) 2px, transparent 2px); background-size: 38px 38px; }
+.map-frame > span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; font-family: var(--display); font-stretch: 85%; font-weight: 900; font-size: 22px; text-transform: uppercase; }
+.map-frame > span svg { color: var(--red); }
+.map-card iframe { position: relative; display: block; width: 100%; height: 100%; border: 0; filter: saturate(.85) contrast(1.05); }
+.map-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; flex-wrap: wrap; }
+.map-foot > span { display: flex; gap: 10px; align-items: flex-start; }
+
+/* ---------- policies ---------- */
+.policy { padding-top: 34px; padding-bottom: 60px; }
+.policy-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 30px; }
+.policy-tabs a { display: inline-flex; gap: 8px; align-items: center; padding: 9px 16px; border: 2.5px solid var(--ink); border-radius: 999px; font-weight: 800; text-decoration: none; background: var(--paper); }
+.policy-tabs a.on { background: var(--ink); color: var(--paper); }
+.policy-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 40px; align-items: start; }
+.policy h1.display { font-size: clamp(46px, 6.5vw, 80px); margin: 16px 0 12px; }
+.policy .lead { max-width: 640px; }
+.pol-sec { margin-top: 26px; padding: 20px 22px; background: var(--paper); border: 2.5px solid var(--ink); border-radius: 20px; }
+.pol-sec h2 { display: flex; align-items: center; gap: 12px; font-family: var(--display); font-stretch: 85%; font-weight: 900; text-transform: uppercase; font-size: 24px; margin-bottom: 10px; }
+.pol-sec h2 span { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--gold); border: 2.5px solid var(--ink); font-size: 17px; }
+.pol-sec p, .pol-sec li { font-weight: 500; line-height: 1.6; }
+.pol-sec p + p, .pol-sec ul + p, .pol-sec p + ul { margin-top: 10px; }
+.pol-sec ul { padding-left: 20px; display: grid; gap: 6px; }
+.pol-sec a, .rules a, .check a { text-decoration: underline; font-weight: 700; }
+.pol-aside { position: sticky; top: 96px; }
+.foot-links a { font-weight: 700; }
+@media (max-width: 900px) { .policy-layout { grid-template-columns: minmax(0, 1fr); } .pol-aside { position: static; } }
+@media (max-width: 640px) { .offer-compare b { font-size: 21px; } .map-frame { height: 240px; } .sheet { padding: 22px 18px; } }

@@ -1,5 +1,6 @@
 import { icon, illustration } from './art.js'
 import { quote, DISCOUNTS, MAX_ONLINE_NIGHTS } from './pricing.js'
+import { POLICIES, UPDATED, CANCEL } from './policies.js'
 
 const $app = document.getElementById('app')
 document.getElementById('yr').textContent = new Date().getFullYear()
@@ -57,6 +58,7 @@ const routes = [
   [/^\/?$/, home], [/^\/stays$/, () => home('stays')], [/^\/how$/, () => home('how')],
   [/^\/stay\/([\w-]+)$/, stayPage], [/^\/book\/([\w-]+)$/, bookPage],
   [/^\/booking\/([A-Z0-9-]+)$/, bookingPage], [/^\/find$/, findPage],
+  [/^\/policies\/([\w-]+)$/, policyPage], [/^\/offer\/([A-Z0-9-]+)$/, offerPage],
 ]
 async function render() {
   cleanup(); cleanup = () => {}
@@ -245,6 +247,139 @@ function bindGallery(p) {
   }
 }
 
+// ------------------------------------------------------------------ make an offer
+function offerSheet(p, state) {
+  const n = nightsBetween(state.start, state.end), list = quote(p.priceTzs, n).nightly
+  const floor = Math.ceil(p.priceTzs * 0.5 / 1000) * 1000
+  const saved = JSON.parse(sessionStorage.getItem('heritagia.draft') || 'null')?.details || {}
+  const back = Object.assign(document.createElement('div'), { className: 'sheet-back' })
+  back.innerHTML = `<form class="sheet card" novalidate>
+    <button type="button" class="icon-btn sheet-x" aria-label="Close">${icon('close', 18)}</button>
+    <span class="kicker">${icon('tag', 14)} Make an offer</span>
+    <h2 class="display" style="font-size:44px;margin:12px 0 6px">Name your <span class="hl">price</span></h2>
+    <p class="mute" style="font-weight:600">${esc(p.name)} · ${fmt(state.start)} – ${fmt(state.end)} · ${n} night${n > 1 ? 's' : ''}, ${state.guests} guest${state.guests > 1 ? 's' : ''}</p>
+    <div class="offer-compare"><div><small>Our price</small><b>${tzs(list)}</b><small>per night · ${tzs(list * n)} total</small></div>
+      <div class="you"><small>Your offer</small><b id="o-total">—</b><small id="o-sub">per night</small></div></div>
+    <label class="label" for="o-price">Your price per night</label>
+    <div class="prefix"><span>TZS</span><input class="field" id="o-price" inputmode="numeric" autocomplete="off" placeholder="${(Math.round(list * 0.85 / 1000) * 1000).toLocaleString('en-US')}"></div>
+    <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">${[10, 15, 20].map(d => `<button type="button" class="chip o-quick" data-v="${Math.max(floor, Math.floor(list * (1 - d / 100) / 1000) * 1000)}">−${d}%</button>`).join('')}
+      <small class="mute" style="font-weight:700;align-self:center">Offers from ${tzs(floor)}</small></div>
+    <div class="form-grid" style="margin-top:18px">
+      <div><label class="label" for="o-name">Your name</label><input class="field" id="o-name" autocomplete="name" value="${esc(saved.fullName || '')}"></div>
+      <div><label class="label" for="o-phone">WhatsApp / phone</label><div class="prefix"><span>+255</span><input class="field" id="o-phone" type="tel" inputmode="tel" autocomplete="tel" value="${esc(saved.phone || '')}"></div></div>
+      <div class="full"><label class="label" for="o-email">Email</label><input class="field" id="o-email" type="email" autocomplete="email" value="${esc(saved.email || '')}"></div>
+      <div class="full"><label class="label" for="o-note">Anything we should know? <span class="mute">(optional)</span></label><textarea class="field" id="o-note" rows="2" maxlength="500" placeholder="e.g. I'm in Dar for work every month"></textarea></div>
+    </div>
+    <div id="o-err"></div>
+    <button class="btn gold block" id="o-send" style="margin-top:16px">${icon('arrow', 18)} Send offer</button>
+    <p class="mute" style="font-size:13px;font-weight:600;margin-top:10px;text-align:center">We usually reply within a few hours, by email and WhatsApp. Your dates aren’t held until the offer is accepted and paid.</p>
+  </form>`
+  document.body.append(back); document.body.style.overflow = 'hidden'
+  const $ = id => back.querySelector('#' + id), price = $('o-price')
+  const close = () => { back.remove(); document.body.style.overflow = ''; removeEventListener('keydown', onKey) }
+  const onKey = e => { if (e.key === 'Escape') close() }
+  addEventListener('keydown', onKey)
+  back.onclick = e => { if (e.target === back || e.target.closest('.sheet-x')) close() }
+  const val = () => Number(price.value.replace(/[^\d]/g, '')) || 0
+  const sync = () => {
+    const v = val()
+    $('o-total').textContent = v ? tzs(v) : '—'
+    $('o-sub').textContent = v ? `per night · ${tzs(v * n)} total · ${v < list ? Math.round((1 - v / list) * 100) + '% less' : 'not below our price'}` : 'per night'
+  }
+  price.oninput = () => { const v = val(); price.value = v ? v.toLocaleString('en-US') : ''; sync() }
+  back.querySelectorAll('.o-quick').forEach(b => b.onclick = () => { price.value = Number(b.dataset.v).toLocaleString('en-US'); sync() })
+  setTimeout(() => price.focus(), 50)
+  back.querySelector('form').onsubmit = async e => {
+    e.preventDefault()
+    const v = val(), err = m => { $('o-err').innerHTML = errBox(m) }
+    if (!v) return err('Enter the price per night you would like to pay.')
+    if (v >= list) return err(`That isn't below our price of ${tzs(list)} — you can book directly.`)
+    if (v < floor) return err(`The lowest offer we can consider is ${tzs(floor)} a night.`)
+    const btn = $('o-send'); btn.disabled = true; btn.innerHTML = `${spin} Sending…`
+    try {
+      const r = await api('/api/offers', { method: 'POST', body: { propertyId: p.id, checkIn: state.start, checkOut: state.end, guests: state.guests, nightlyTzs: v,
+        fullName: $('o-name').value, email: $('o-email').value, phone: $('o-phone').value, note: $('o-note').value } })
+      close(); location.hash = `#/offer/${r.id}?t=${r.token}`
+    } catch (ex) { err(ex.message); btn.disabled = false; btn.innerHTML = `${icon('arrow', 18)} Send offer` }
+  }
+  sync()
+}
+
+async function offerPage(id, q) {
+  const t = q.get('t') || ''
+  const draw = async () => {
+    const o = await api(`/api/offers/${id}?t=${encodeURIComponent(t)}`), p = o.property
+    const price = o.finalNightly || o.offerNightly
+    const bookHref = `#/book/${p.id}?in=${o.checkIn}&out=${o.checkOut}&g=${o.guests}&offer=${o.id}&ot=${encodeURIComponent(t)}`
+    const until = o.expiresAt ? new Date(o.expiresAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''
+    const wa = waLink(`Hi Heritagia, about my offer ${o.id} for ${p.name}.`)
+    const view = {
+      pending: ['Offer <span class="hl">sent</span>', 'gold', 'Pending', `Thanks, ${esc(o.fullName.split(' ')[0])}. We’ll reply by email and WhatsApp, usually within a few hours. This page updates by itself.`,
+        `<a class="btn" href="${wa}" target="_blank" rel="noopener">${icon('chat', 18)} WhatsApp us</a>`],
+      accepted: ['Offer <span class="hl">accepted!</span>', 'green', 'Accepted', `Book at your price before <b>${until}</b>. Your dates are held once you finish booking and pay.`,
+        `<a class="btn gold" href="${bookHref}">Book at ${tzs(price)} / night ${icon('arrow', 18)}</a>`],
+      countered: [`We can do <span class="hl">${tzs(price)}</span>`, 'gold', 'Counter-offer', `We couldn’t quite do ${tzs(o.offerNightly)}, but we can do ${tzs(price)} a night. Book before <b>${until}</b>.`,
+        `<a class="btn gold" href="${bookHref}">Book at ${tzs(price)} / night ${icon('arrow', 18)}</a><a class="btn" href="${wa}" target="_blank" rel="noopener">${icon('chat', 18)} Talk to us</a>`],
+      declined: ['Not this <span class="hl red">time</span>', 'red', 'Declined', `We can’t accept ${tzs(o.offerNightly)} a night for these dates. You can still book at our price — stays of 3+ nights get a discount automatically.`,
+        `<a class="btn gold" href="#/stay/${p.id}?in=${o.checkIn}&out=${o.checkOut}&g=${o.guests}">See the price ${icon('arrow', 18)}</a><a class="btn" href="${wa}" target="_blank" rel="noopener">${icon('chat', 18)} Talk to us</a>`],
+      expired: ['Offer <span class="hl red">expired</span>', 'red', 'Expired', `This offer was valid for 48 hours. Message us and we’ll see what we can do.`,
+        `<a class="btn gold" href="${wa}" target="_blank" rel="noopener">${icon('chat', 18)} WhatsApp us</a>`],
+      booked: ['All <span class="hl">booked</span>', 'green', 'Booked', `This offer has been booked and paid. Your booking link is in your email.`,
+        `<a class="btn gold" href="#/find">Find my booking ${icon('arrow', 18)}</a>`],
+    }[o.status] || ['Offer', '', o.status, '', '']
+    const anim = offerPage.shown !== o.status ? 'fade-in' : ''; offerPage.shown = o.status
+    $app.innerHTML = `<div class="wrap ${anim}"><div class="crumbs"><a href="#/stay/${p.id}">${icon('back', 18)} ${esc(p.name)}</a><span class="mute">/</span><span>${esc(o.id)}</span></div>
+      <div class="flow"><div>
+        <div class="row" style="gap:12px;flex-wrap:wrap"><span class="stamp ${view[1]}" style="transform:rotate(-4deg)">${view[2]}</span><span class="kicker">${icon('tag', 14)} Offer ${esc(o.id)}</span></div>
+        <h1 class="display" style="font-size:clamp(48px,7vw,84px);margin:18px 0 12px">${view[0]}</h1>
+        <p class="lead" style="max-width:560px">${view[3]}</p>
+        ${o.adminNote ? `<div class="note" style="margin-top:16px">${icon('chat', 18)}<span><b>From your host:</b> ${esc(o.adminNote)}</span></div>` : ''}
+        <div class="row" style="gap:12px;margin-top:24px;flex-wrap:wrap">${view[4]}</div>
+        ${o.status === 'pending' ? `<div class="offer-wait"><span class="spin"></span> Waiting for the host…</div>` : ''}
+      </div>
+      <aside class="summary"><div class="summary-art">${art(p)}</div>
+        <div class="ticket"><div class="t-side">Offer</div><div class="t-body">
+          <small class="mute" style="font-weight:800">${esc(p.area)}, ${esc(p.city)}</small><h3>${esc(p.name)}</h3>
+          <div class="mini-rows" style="margin-top:6px">
+            <div><span>Dates</span><b>${fmt(o.checkIn)} – ${fmt(o.checkOut)}</b></div><div><span>Guests</span><b>${o.guests}</b></div>
+            <div><span>Our price</span><b style="text-decoration:line-through;opacity:.6">${tzs(o.listNightly)}</b></div>
+            <div><span>Your offer</span><b>${tzs(o.offerNightly)}</b></div>
+            ${o.finalNightly && o.finalNightly !== o.offerNightly ? `<div><span>Our counter</span><b>${tzs(o.finalNightly)}</b></div>` : ''}
+          </div>
+          <div style="border-top:2.5px dashed var(--ink);margin-top:8px;padding-top:10px;display:flex;justify-content:space-between;align-items:end">
+            <span style="font-weight:800">${o.nights} night${o.nights > 1 ? 's' : ''}</span><b class="display" style="font-size:30px">${tzs(price * o.nights)}</b></div>
+        </div></div></aside></div></div>`
+    return o.status
+  }
+  const status = await draw()
+  if (status === 'pending') {
+    const iv = setInterval(() => draw().then(s => { if (s !== 'pending') clearInterval(iv) }).catch(() => {}), 15000)
+    setCleanup(() => clearInterval(iv))
+  }
+}
+
+// ------------------------------------------------------------------ policies
+async function policyPage(slug) {
+  const pol = POLICIES[slug]
+  if (!pol) throw new Error('Page not found.')
+  const fill = h => h.replaceAll('{support}', `<a href="${waLink()}" target="_blank" rel="noopener"><b>${esc(supportPhone())}</b></a>`)
+  $app.innerHTML = `<div class="wrap fade-in policy">
+    <div class="policy-tabs">${Object.entries(POLICIES).map(([k, v]) => `<a href="#/policies/${k}" class="${k === slug ? 'on' : ''}">${icon(v.icon, 16)} ${v.short}</a>`).join('')}</div>
+    <div class="policy-layout"><article>
+      <span class="kicker"><i></i> Updated ${UPDATED}</span>
+      <h1 class="display">${pol.title.replace(/(\S+)$/, '<span class="hl">$1</span>')}</h1>
+      <p class="lead">${pol.intro}</p>
+      ${pol.sections.map((sec, i) => `<section class="pol-sec"><h2><span>${i + 1}</span>${sec.h}</h2>
+        ${sec.body.map(b => Array.isArray(b) ? `<ul>${b.map(li => `<li>${fill(li)}</li>`).join('')}</ul>` : `<p>${fill(b)}</p>`).join('')}</section>`).join('')}
+    </article>
+    <aside class="card pol-aside">
+      <b class="display" style="font-size:30px">Questions?</b>
+      <p class="mute" style="font-weight:600;margin:8px 0 16px">Call or WhatsApp us any time — a real person answers.</p>
+      <a class="btn green block" href="${waLink('Hi Heritagia, I have a question about your ' + pol.short.toLowerCase() + ' policy.')}" target="_blank" rel="noopener">${icon('chat', 18)} WhatsApp</a>
+      <a class="btn block" style="margin-top:10px" href="tel:${supportPhone().replace(/[^\d+]/g, '')}">${icon('phone', 18)} ${esc(supportPhone())}</a>
+    </aside></div></div>`
+}
+
 // ------------------------------------------------------------------ calendar
 function calendar(el, { booked, today, onChange, state }) {
   const nightBooked = new Set()
@@ -323,8 +458,14 @@ async function stayPage(id, q) {
           <div>${icon('key')} Self check-in with a private door code</div>
           <div>${icon('lock')} Address and codes shared after payment</div>
           ${RULES.map(([ic, t]) => `<div class="rule-no">${icon(ic)} ${t}</div>`).join('')}
+          <div>${icon('cal')} <span>Free cancellation up to ${CANCEL.fullRefundDays} days before check-in · <a href="#/policies/cancellation">policy</a></span></div>
+          <div>${icon('security')} <span>No deposit — see our <a href="#/policies/damage">damage terms</a></span></div>
         </div>
         <a class="support-line" href="${waLink(`Hi Heritagia, I have a question about ${p.name}.`)}" target="_blank" rel="noopener">${icon('chat', 20)}<span>Questions before you book? <b>WhatsApp or call ${esc(supportPhone())}</b></span>${icon('right', 18)}</a>
+        ${p.map ? `<h3 class="h3">Where you’ll be</h3>
+        <div class="map-card"><div class="map-frame"><span>${icon('pin', 26)} ${esc(p.area)}, ${esc(p.city)}</span><iframe src="https://maps.google.com/maps?q=${p.map.lat},${p.map.lng}&z=15&output=embed" loading="lazy" title="Map showing ${esc(p.name)}"></iframe></div>
+          <div class="map-foot"><span>${icon('pin', 18)} <span><b>${esc(p.name)}, ${esc(p.area)}</b><br><small class="mute">Your unit number and directions arrive after payment.</small></span></span>
+          <a class="btn small" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${p.map.lat},${p.map.lng}">Open in Maps ${icon('arrow', 14)}</a></div></div>` : ''}
       </div>
       <aside class="card book-box" id="book-box">
         <div class="bb-price"><b>${tzs(p.priceTzs)}</b><span class="mute" style="font-weight:700">/ night${p.priceUsd ? ` · ≈ ${usd(p.priceUsd)}` : ''}</span></div>
@@ -336,6 +477,7 @@ async function stayPage(id, q) {
           <button class="icon-btn" id="g-minus" aria-label="Fewer guests">${icon('minus', 16)}</button><b id="g-n">${state.guests}</b><button class="icon-btn" id="g-plus" aria-label="More guests">${icon('plus', 16)}</button></div></div>
         <div id="bd"></div>
         <button class="btn gold block" id="reserve" disabled>Select dates</button>
+        <button class="btn block offer-btn" id="offer-btn" disabled>${icon('tag', 18)} Make an offer</button>
         <p class="mute" style="text-align:center;font-size:13px;font-weight:600;margin-top:12px">Dates are held for 30 minutes while you finish.</p>
       </aside>
     </div>
@@ -362,6 +504,8 @@ async function stayPage(id, q) {
     const r = document.getElementById('reserve')
     r.disabled = !n && !tooLong
     r.innerHTML = tooLong ? `${icon('chat', 18)} WhatsApp for a monthly rate` : n ? `Reserve ${n} night${n > 1 ? 's' : ''} ${icon('arrow', 18)}` : state.start ? 'Pick check-out' : 'Select dates'
+    const ob = document.getElementById('offer-btn')
+    ob.disabled = !n || tooLong; ob.title = n ? '' : 'Pick your dates first'
     document.getElementById('mb-price').textContent = n && !tooLong ? tzs(qt.total) : tzs(p.priceTzs)
     document.getElementById('mb-sub').textContent = n ? `${n} night${n > 1 ? 's' : ''}${qt.pct && !tooLong ? ` · ${qt.pct}% off` : ''} · ${fmt(state.start)} – ${fmt(state.end)}` : `per night${p.priceUsd ? ` · ≈ ${usd(p.priceUsd)}` : ''}`
     document.getElementById('mb-go').textContent = n ? 'Reserve' : 'Check dates'
@@ -374,6 +518,7 @@ async function stayPage(id, q) {
     if (n > max) return window.open(waLink(`Hi Heritagia, I'd like a monthly rate for ${p.name}: ${fmt(state.start)} – ${fmt(state.end)} (${n} nights).`), '_blank', 'noopener')
     location.hash = `#/book/${p.id}?in=${state.start}&out=${state.end}&g=${state.guests}`
   }
+  document.getElementById('offer-btn').onclick = () => offerSheet(p, state)
   bindGallery(p)
   update()
 }
@@ -388,12 +533,21 @@ async function bookPage(id, q) {
   const p = await api('/api/properties/' + id)
   const checkIn = q.get('in'), checkOut = q.get('out'), guests = Number(q.get('g')) || 1
   if (!checkIn || !checkOut || nightsBetween(checkIn, checkOut) < 1) { location.hash = `#/stay/${id}`; return }
-  const key = `${id}|${checkIn}|${checkOut}|${guests}`
+  const offerId = q.get('offer'), offerToken = q.get('ot')
+  const key = `${id}|${checkIn}|${checkOut}|${guests}|${offerId || ''}`
   if (!draft || draft.key !== key) {
     const saved = JSON.parse(sessionStorage.getItem('heritagia.draft') || 'null')
     draft = { key, step: 1, details: saved?.details || { nationality: 'Tanzania' }, kyc: { idType: 'nida' }, error: '' }
   }
-  const nights = nightsBetween(checkIn, checkOut), qt = quote(p.priceTzs, nights, p.priceUsd), total = qt.total
+  const nights = nightsBetween(checkIn, checkOut)
+  let qt = quote(p.priceTzs, nights, p.priceUsd)
+  if (offerId) {
+    const o = await api(`/api/offers/${offerId}?t=${encodeURIComponent(offerToken || '')}`)
+    if (!['accepted', 'countered'].includes(o.status)) { location.hash = `#/offer/${offerId}?t=${encodeURIComponent(offerToken || '')}`; return }
+    const t = o.finalNightly * nights, full = p.priceTzs * nights
+    qt = { ...qt, offer: true, pct: 0, nightly: o.finalNightly, total: t, full, save: full - t, totalUsd: p.priceUsd ? Math.round(t / p.priceTzs * p.priceUsd) : 0 }
+  }
+  const total = qt.total
   const persist = () => sessionStorage.setItem('heritagia.draft', JSON.stringify({ details: draft.details }))
 
   const summary = `
@@ -404,7 +558,7 @@ async function bookPage(id, q) {
         <h3>${esc(p.name)}</h3>
         <div class="mini-rows" style="margin-top:6px">
           <div><span>Check-in</span><b>${fmt(checkIn)}</b></div><div><span>Check-out</span><b>${fmt(checkOut)}</b></div>
-          <div><span>Guests</span><b>${guests}</b></div><div><span>${nights} night${nights > 1 ? 's' : ''} × ${tzs(qt.nightly)}</span><b></b></div>${qt.save ? `<div><span>Long-stay discount</span><b>−${qt.pct}%</b></div>` : ''}
+          <div><span>Guests</span><b>${guests}</b></div><div><span>${nights} night${nights > 1 ? 's' : ''} × ${tzs(qt.nightly)}</span><b></b></div>${qt.offer ? `<div><span>Price</span><b>Your agreed offer</b></div>` : qt.save ? `<div><span>Long-stay discount</span><b>−${qt.pct}%</b></div>` : ''}
         </div>
         <div style="border-top:2.5px dashed var(--ink);margin-top:8px;padding-top:10px;display:flex;justify-content:space-between;align-items:end">
           <span style="font-weight:800">Total</span><span><b class="display" style="font-size:30px">${tzs(total)}</b>${p.priceUsd ? `<br><small style="font-weight:700">≈ ${usd(qt.totalUsd)}</small>` : ''}${qt.save ? `<br><small style="font-weight:800;color:var(--green)">You save ${tzs(qt.save)}</small>` : ''}</span></div>
@@ -440,7 +594,7 @@ async function bookPage(id, q) {
         <div><label class="label" for="dob">Date of birth</label><input class="field" id="dob" type="date" max="${addDays(config.today, -365 * 18)}" value="${esc(k.dateOfBirth)}"></div>
         <div><span class="label">Photo of your ID <small>(front)</small></span>${dropZone('idFront', k.idFront, 'id', 'Upload ID photo', 'All four corners visible, no glare')}</div>
         <div><span class="label">Selfie <small>(face clearly visible)</small></span>${dropZone('selfie', k.selfie, 'camera', 'Take or upload a selfie', 'On phones this opens your camera', 'user')}</div>
-        <label class="check full"><input type="checkbox" id="consent" ${k.consent ? 'checked' : ''}><span>I confirm these documents are mine and consent to Heritagia storing them to verify my identity for this booking.</span></label>
+        <label class="check full"><input type="checkbox" id="consent" ${k.consent ? 'checked' : ''}><span>I confirm these documents are mine and consent to Heritagia storing them to verify my identity for this booking, as set out in the <a href="#/policies/privacy" target="_blank">privacy notice</a>.</span></label>
       </div>
       ${errBox(draft.error)}
       <div class="actions"><button class="btn" id="prev">${icon('back', 18)} Back</button><button class="btn gold" id="next">Continue ${icon('arrow', 18)}</button></div>`
@@ -453,7 +607,7 @@ async function bookPage(id, q) {
         <div><span>ID</span><b>${esc(ID_TYPES.find(x => x[0] === k.idType)?.[1])} · ${esc(k.idNumber)}</b></div>
         <div><span>Stay</span><b>${esc(p.name)} · ${nights} night${nights > 1 ? 's' : ''}, ${guests} guest${guests > 1 ? 's' : ''}</b></div>
         <div><span>Dates</span><b>${fmtLong(checkIn)} → ${fmtLong(checkOut)}</b></div>
-        ${qt.save ? `<div><span>Long-stay discount</span><b style="color:var(--green)">−${qt.pct}% · you save ${tzs(qt.save)}</b></div>` : ''}
+        ${qt.save ? `<div><span>${qt.offer ? 'Agreed offer' : 'Long-stay discount'}</span><b style="color:var(--green)">${qt.offer ? `${tzs(qt.nightly)}/night` : `−${qt.pct}%`} · you save ${tzs(qt.save)}</b></div>` : ''}
         <div style="background:color-mix(in srgb,var(--gold) 25%,var(--paper))"><span style="color:var(--ink);font-weight:800">Total to pay</span><b style="font-size:18px">${tzs(total)}</b></div>
       </div>
       <div style="margin-top:22px"><label class="label" for="payPhone">Pay with mobile money number</label>
@@ -462,7 +616,7 @@ async function bookPage(id, q) {
       </div>
       <div class="house-rules"><b>House rules</b>
         <ul>${RULES.map(([ic, t]) => `<li>${icon(ic, 18)} ${t}</li>`).join('')}</ul>
-        <label class="check"><input type="checkbox" id="rules" ${draft.rules ? 'checked' : ''}><span>I agree to the house rules. Breaking them can end the stay without a refund.</span></label>
+        <label class="check"><input type="checkbox" id="rules" ${draft.rules ? 'checked' : ''}><span>I agree to the house rules, the <a href="#/policies/cancellation" target="_blank">cancellation policy</a> and the <a href="#/policies/damage" target="_blank">damage terms</a>. Breaking the rules can end the stay without a refund.</span></label>
       </div>
       ${config.payments.provider === 'demo' ? `<div class="note" style="margin-top:18px">${icon('info', 18)}<span>Demo mode: no real money moves; the payment confirms itself after a few seconds. Add an nTZS API key to take real payments.</span></div>` : ''}
       ${!config.payments.enabled ? `<div class="note" style="margin-top:18px">${icon('info', 18)}<span>Online payments are not switched on yet.</span></div>` : ''}
@@ -526,7 +680,7 @@ async function bookPage(id, q) {
           if (!draft.created) {
             const d = draft.details
             draft.created = await api('/api/bookings', { method: 'POST', body: {
-              propertyId: p.id, checkIn, checkOut, guests, fullName: d.fullName, email: d.email, phone: d.phone, nationality: d.nationality, arrivalNote: d.arrivalNote, kyc: draft.kyc, rulesAccepted: true } })
+              propertyId: p.id, checkIn, checkOut, guests, fullName: d.fullName, email: d.email, phone: d.phone, nationality: d.nationality, arrivalNote: d.arrivalNote, kyc: draft.kyc, rulesAccepted: true, offer: offerId ? { id: offerId, token: offerToken } : undefined } })
             store.save({ ref: draft.created.ref, token: draft.created.token, property: p.name, checkIn, checkOut })
           }
           btn.innerHTML = `${spin} Sending request to your phone…`
@@ -680,7 +834,7 @@ const bookingTicket = (b, compact) => {
       <div class="row" style="justify-content:space-between"><small class="mute" style="font-weight:800">${esc(p.area)}, ${esc(p.city)}</small><span class="chip ${status[0]}">${status[1]}</span></div>
       <h3 class="display" style="font-size:30px">${esc(p.name)}</h3>
       <div class="mini-rows"><div><span>Check-in</span><b>${fmtLong(b.checkIn)}</b></div><div><span>Check-out</span><b>${fmtLong(b.checkOut)}</b></div>
-        <div><span>Guests</span><b>${b.guests}</b></div><div><span>Nights</span><b>${b.nights}</b></div>${b.discountPct ? `<div><span>Long-stay discount</span><b>−${b.discountPct}%</b></div>` : ''}<div><span>Total</span><b>${tzs(b.amountTzs)}</b></div></div>
+        <div><span>Guests</span><b>${b.guests}</b></div><div><span>Nights</span><b>${b.nights}</b></div>${b.offer ? `<div><span>Price</span><b>Agreed offer</b></div>` : b.discountPct ? `<div><span>Long-stay discount</span><b>−${b.discountPct}%</b></div>` : ''}<div><span>Total</span><b>${tzs(b.amountTzs)}</b></div></div>
       <div class="barcode" style="margin-top:8px"></div>
     </div><div class="t-no">${esc(b.ref)}</div></div>
   </aside>`

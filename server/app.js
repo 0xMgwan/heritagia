@@ -4,12 +4,15 @@ import crypto from 'node:crypto'
 import { sql, ready, SUPPORT_PHONE } from './db.js'
 import { quote, DISCOUNTS, MAX_ONLINE_NIGHTS } from '../public/pricing.js'
 import { ApiError, startPayment, refreshBookingPayments, refreshAllPending, verifyNtzsWebhook, onNtzsWebhook, paymentsInfo, normalizePhone, advanceTestMode } from './payments.js'
-import { accessReleased, accessFor, sendAccessDetails, REQUIRE_KYC_APPROVAL } from './notify.js'
+import { accessReleased, accessFor, sendAccessDetails, sendOfferReceived, sendOfferDecision, REQUIRE_KYC_APPROVAL } from './notify.js'
 
 const PROD = process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production'
 const ADMIN_KEY = process.env.ADMIN_KEY || (PROD ? '' : 'dev-admin')
 const CRON_SECRET = process.env.CRON_SECRET || ''
 const HOLD_MS = 30 * 60_000
+const OFFER_MIN_PCT = 50            // offers below half the listed price are refused outright
+const OFFER_VALID_MS = 48 * 3600_000 // an accepted offer must be booked within 48 hours
+const ID_KEEP_DAYS = 90             // ID photos are deleted this long after check-out (privacy notice)
 
 // ---------------------------------------------------------------- helpers
 const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s + 'T00:00:00Z'))
@@ -34,6 +37,7 @@ const publicProperty = p => ({
   id: p.id, name: p.name, area: p.area, city: p.city, tagline: p.tagline, description: p.description,
   bedrooms: p.bedrooms, bathrooms: p.bathrooms, maxGuests: p.max_guests, priceTzs: p.price_tzs, priceUsd: p.price_usd,
   color: p.color, checkinTime: p.checkin_time, checkoutTime: p.checkout_time, photos: p.photos, listed: !!p.listed,
+  map: p.lat != null && p.lng != null ? { lat: p.lat, lng: p.lng } : null,
   amenities: p.amenities.map(k => ({ key: k, label: AMENITY_LABELS[k] || k })),
 })
 
@@ -46,7 +50,7 @@ async function bookingView(ref) {
   return {
     ref: b.ref, status: b.status, property: publicProperty(p),
     checkIn: b.check_in, checkOut: b.check_out, nights: b.nights, guests: b.guests, amountTzs: b.amount_tzs,
-    nightlyTzs: b.nightly_tzs ?? Math.round(b.amount_tzs / b.nights), discountPct: b.discount_pct, fullTzs: p.price_tzs * b.nights,
+    nightlyTzs: b.nightly_tzs ?? Math.round(b.amount_tzs / b.nights), discountPct: b.discount_pct, fullTzs: p.price_tzs * b.nights, offer: !!b.offer_id,
     fullName: b.full_name, email: b.email, phone: b.phone, holdUntil: b.hold_until, paidAt: b.paid_at,
     kycStatus, requireKycApproval: REQUIRE_KYC_APPROVAL,
     payment: pay ? { status: pay.status, instructions: pay.instructions, provider: pay.provider, phone: pay.phone, createdAt: pay.created_at } : null,
@@ -121,21 +125,86 @@ route('POST', '/api/bookings', async ({ body }) => {
   const idFront = decodeImage(k.idFront), selfie = decodeImage(k.selfie)
 
   const ref = newRef(), token = crypto.randomBytes(18).toString('base64url'), now = Date.now()
-  const q = quote(p.price_tzs, nights)
+  let q = quote(p.price_tzs, nights), offerId = null
+  if (body.offer) {
+    // booking at a price the host agreed to: same stay, same dates, still valid
+    const o = await loadOffer(body.offer.id, body.offer.token)
+    if (!['accepted', 'countered'].includes(o.status)) throw new ApiError(400, 'That offer is not open for booking.')
+    if (o.expires_at < now) throw new ApiError(400, `That offer has expired. WhatsApp us on ${SUPPORT_PHONE} and we'll take a look.`, 'offer_expired')
+    if (o.property_id !== p.id || o.check_in !== checkIn || o.check_out !== checkOut) throw new ApiError(400, 'The offer is for different dates. Open the link in your offer email.')
+    q = { total: o.final_nightly * nights, nightly: o.final_nightly, pct: 0 }
+    offerId = o.id
+  }
   await sql.begin(async tx => {
     // one booking at a time per stay, so two guests can't take the same nights
     await tx`SELECT pg_advisory_xact_lock(hashtext(${p.id}))`
+    if (offerId) {
+      const [used] = await tx`SELECT 1 FROM bookings WHERE offer_id = ${offerId} AND (status = 'paid' OR (status = 'awaiting_payment' AND hold_until > ${now})) LIMIT 1`
+      if (used) throw new ApiError(409, 'This offer already has a booking in progress. Check your email for the booking link.', 'offer_used')
+    }
     const [clash] = await tx`SELECT 1 FROM bookings WHERE property_id = ${p.id} AND check_in < ${checkOut} AND check_out > ${checkIn}
       AND (status = 'paid' OR (status = 'awaiting_payment' AND hold_until > ${now})) LIMIT 1`
     if (clash) throw new ApiError(409, 'Sorry — those dates were just taken. Please pick different dates.', 'dates_taken')
-    await tx`INSERT INTO bookings (ref, token, property_id, check_in, check_out, nights, guests, amount_tzs, nightly_tzs, discount_pct, full_name, email, phone, nationality, arrival_note, status, hold_until, created_at)
-      VALUES (${ref}, ${token}, ${p.id}, ${checkIn}, ${checkOut}, ${nights}, ${guests}, ${q.total}, ${q.nightly}, ${q.pct}, ${fullName}, ${email}, ${phone}, ${nationality},
+    await tx`INSERT INTO bookings (ref, token, property_id, check_in, check_out, nights, guests, amount_tzs, nightly_tzs, discount_pct, offer_id, full_name, email, phone, nationality, arrival_note, status, hold_until, created_at)
+      VALUES (${ref}, ${token}, ${p.id}, ${checkIn}, ${checkOut}, ${nights}, ${guests}, ${q.total}, ${q.nightly}, ${q.pct}, ${offerId}, ${fullName}, ${email}, ${phone}, ${nationality},
         ${str(body.arrivalNote, 500)}, 'awaiting_payment', ${now + HOLD_MS}, ${now})`
     await tx`INSERT INTO kyc (booking_ref, id_type, id_number, date_of_birth, id_front, id_front_type, selfie, selfie_type, created_at)
       VALUES (${ref}, ${idType}, ${idNumber}, ${dob}, ${idFront.buf}, ${idFront.type}, ${selfie.buf}, ${selfie.type}, ${now})`
   })
   return { ref, token, booking: await bookingView(ref) }
 })
+
+// ---- offers: the guest names a nightly price, the host answers in /admin
+async function loadOffer(id, token) {
+  const o = await one(sql`SELECT * FROM offers WHERE id = ${str(id, 20).toUpperCase()}`)
+  if (!o || !safeEqual(o.token, token)) throw new ApiError(404, 'Offer not found.')
+  return o
+}
+const offerView = async o => {
+  const p = await one(sql`SELECT * FROM properties WHERE id = ${o.property_id}`)
+  const expired = ['accepted', 'countered'].includes(o.status) && o.expires_at < Date.now()
+  return {
+    id: o.id, status: expired ? 'expired' : o.status, property: publicProperty(p), checkIn: o.check_in, checkOut: o.check_out, nights: o.nights, guests: o.guests,
+    listNightly: o.list_nightly, offerNightly: o.offer_nightly, finalNightly: o.final_nightly, expiresAt: o.expires_at, adminNote: o.admin_note,
+    fullName: o.full_name, createdAt: o.created_at, bookingRef: o.booking_ref,
+  }
+}
+
+route('POST', '/api/offers', async ({ body }) => {
+  await expireHolds()
+  const p = await one(sql`SELECT * FROM properties WHERE id = ${str(body.propertyId, 40)} AND active = 1`)
+  if (!p) throw new ApiError(400, 'Choose a stay.')
+  const { checkIn, checkOut } = body
+  if (!isDate(checkIn) || !isDate(checkOut) || checkIn < todayEAT()) throw new ApiError(400, 'Choose your dates first.')
+  const nights = nightsBetween(checkIn, checkOut)
+  if (nights < 1 || nights > MAX_ONLINE_NIGHTS) throw new ApiError(400, `Offers are for 1 to ${MAX_ONLINE_NIGHTS} nights. For longer stays, WhatsApp us on ${SUPPORT_PHONE}.`)
+  const guests = Math.trunc(Number(body.guests))
+  if (!(guests >= 1 && guests <= p.max_guests)) throw new ApiError(400, `This stay sleeps up to ${p.max_guests}.`)
+  const list = quote(p.price_tzs, nights).nightly
+  const offer = Math.round(Number(body.nightlyTzs) / 100) * 100
+  if (!(offer > 0)) throw new ApiError(400, 'Enter the price per night you would like to pay.')
+  if (offer >= list) throw new ApiError(400, `That's not below our price of ${list.toLocaleString('en-US')} a night, so you can just book directly.`)
+  const floor = Math.ceil(p.price_tzs * OFFER_MIN_PCT / 100 / 1000) * 1000
+  if (offer < floor) throw new ApiError(400, `The lowest offer we can consider for this stay is TZS ${floor.toLocaleString('en-US')} a night.`)
+  const fullName = str(body.fullName, 120), email = str(body.email, 160).toLowerCase()
+  if (fullName.length < 3) throw new ApiError(400, 'Enter your name.')
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new ApiError(400, 'Enter a valid email address so we can reply.')
+  const phone = normalizePhone(body.phone)
+  const [clash] = await sql`SELECT 1 FROM bookings WHERE property_id = ${p.id} AND check_in < ${checkOut} AND check_out > ${checkIn}
+    AND (status = 'paid' OR (status = 'awaiting_payment' AND hold_until > ${Date.now()})) LIMIT 1`
+  if (clash) throw new ApiError(409, 'Those dates are already booked. Please pick different dates.', 'dates_taken')
+  const recent = await one(sql`SELECT COUNT(*)::int n FROM offers WHERE (email = ${email} OR phone = ${phone}) AND created_at > ${Date.now() - 86400_000}`)
+  if (recent.n >= 3) throw new ApiError(429, `You've sent a few offers today. We'll reply to those first, or WhatsApp us on ${SUPPORT_PHONE}.`)
+
+  const id = 'OFR-' + newRef().slice(4), token = crypto.randomBytes(18).toString('base64url')
+  await sql`INSERT INTO offers (id, token, property_id, check_in, check_out, nights, guests, list_nightly, offer_nightly, full_name, email, phone, note, created_at)
+    VALUES (${id}, ${token}, ${p.id}, ${checkIn}, ${checkOut}, ${nights}, ${guests}, ${list}, ${offer}, ${fullName}, ${email}, ${phone}, ${str(body.note, 500)}, ${Date.now()})`
+  const o = await one(sql`SELECT * FROM offers WHERE id = ${id}`)
+  await sendOfferReceived(o).catch(e => console.error('[offer-email]', e))
+  return { id, token, offer: await offerView(o) }
+})
+
+route('GET', '/api/offers/:id', async ({ params, query }) => offerView(await loadOffer(params.id, query.get('t'))))
 
 route('GET', '/api/bookings/:ref', async ({ params, query }) => {
   const b = await loadBooking(params.ref, query.get('t'))
@@ -169,11 +238,21 @@ route('POST', '/api/bookings/find', async ({ body }) => {
   return { ref: b.ref, token: b.token }
 })
 
+/** Delete ID photos we no longer need: 90 days after check-out, or 7 days after an unpaid booking lapsed. */
+async function purgeIdPhotos() {
+  const cutoff = new Date(Date.parse(todayEAT() + 'T00:00:00Z') - ID_KEEP_DAYS * 86400_000).toISOString().slice(0, 10)
+  const rows = await sql`UPDATE kyc SET id_front = NULL, selfie = NULL, purged_at = ${Date.now()} FROM bookings b
+    WHERE b.ref = kyc.booking_ref AND kyc.purged_at IS NULL
+      AND ((b.status = 'paid' AND b.check_out < ${cutoff}) OR (b.status IN ('expired', 'cancelled') AND b.created_at < ${Date.now() - 7 * 86400_000}))
+    RETURNING kyc.booking_ref`
+  return rows.length
+}
+
 // Vercel Cron (see vercel.json) — also safe to call by hand with the secret.
 route('GET', '/api/cron/sweep', async ({ req }) => {
   if (!CRON_SECRET || !safeEqual(req.headers.authorization, `Bearer ${CRON_SECRET}`)) throw new ApiError(401, 'Unauthorized')
   await refreshAllPending(); await expireHolds()
-  return { ok: true }
+  return { ok: true, idPhotosDeleted: await purgeIdPhotos() }
 })
 
 // ---- admin (header x-admin-key)
@@ -193,9 +272,11 @@ route('GET', '/api/admin/overview', admin(async () => {
     COUNT(*) FILTER (WHERE status='awaiting_payment')::int awaiting, COALESCE(SUM(nights) FILTER (WHERE status='paid'),0)::int nights FROM bookings`)
   const pk = await one(sql`SELECT COUNT(*)::int n FROM kyc k JOIN bookings b ON b.ref = k.booking_ref WHERE k.status = 'pending' AND b.status = 'paid'`)
   return {
-    stats: { ...stats, pendingKyc: pk.n }, bookings,
+    stats: { ...stats, pendingKyc: pk.n, pendingOffers: (await one(sql`SELECT COUNT(*)::int n FROM offers WHERE status = 'pending'`)).n }, bookings,
     properties: await sql`SELECT * FROM properties ORDER BY sort`,
     outbox: await sql`SELECT * FROM outbox ORDER BY id DESC LIMIT 50`,
+    offers: (await sql`SELECT o.*, p.name property_name, p.area, p.price_tzs FROM offers o JOIN properties p ON p.id = o.property_id ORDER BY o.created_at DESC LIMIT 200`)
+      .map(({ token, ...o }) => ({ ...o, expired: ['accepted', 'countered'].includes(o.status) && o.expires_at < Date.now() })),
     payments: paymentsInfo(), requireKycApproval: REQUIRE_KYC_APPROVAL,
   }
 }))
@@ -203,7 +284,7 @@ route('GET', '/api/admin/overview', admin(async () => {
 route('GET', '/api/admin/kyc/:ref/:which', admin(async ({ params, res }) => {
   const k = await one(sql`SELECT id_front, id_front_type, selfie, selfie_type FROM kyc WHERE booking_ref = ${params.ref}`)
   const img = k && (params.which === 'id' ? [k.id_front, k.id_front_type] : params.which === 'selfie' ? [k.selfie, k.selfie_type] : null)
-  if (!img) throw new ApiError(404, 'Not found')
+  if (!img || !img[0]) throw new ApiError(404, 'Not found (ID photos are deleted 90 days after the stay)')
   res.writeHead(200, { 'content-type': img[1], 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' })
   res.end(img[0])
 }))
@@ -239,11 +320,16 @@ route('POST', '/api/admin/bookings/:ref/door-code', admin(async ({ params, body 
 }))
 
 const EDITABLE = ['listed', 'name', 'area', 'city', 'tagline', 'description', 'bedrooms', 'bathrooms', 'max_guests', 'price_tzs', 'price_usd', 'active',
-  'address', 'maps_url', 'door_code', 'wifi_ssid', 'wifi_password', 'checkin_time', 'checkout_time', 'checkin_notes', 'host_name', 'host_phone']
+  'lat', 'lng', 'address', 'maps_url', 'door_code', 'wifi_ssid', 'wifi_password', 'checkin_time', 'checkout_time', 'checkin_notes', 'host_name', 'host_phone']
 const NUMERIC = new Set(['listed', 'bedrooms', 'bathrooms', 'max_guests', 'price_tzs', 'price_usd', 'active'])
 route('PUT', '/api/admin/properties/:id', admin(async ({ params, body }) => {
   const patch = {}
   for (const k of EDITABLE) if (k in body) {
+    if (k === 'lat' || k === 'lng') { // blank clears the map pin
+      const v = String(body[k] ?? '').trim() === '' ? null : Number(body[k])
+      if (v !== null && !(Math.abs(v) <= 180)) throw new ApiError(400, `Bad value for ${k}`)
+      patch[k] = v; continue
+    }
     const v = NUMERIC.has(k) ? Math.trunc(Number(body[k])) : str(body[k], 2000)
     if (NUMERIC.has(k) && !(v >= 0)) throw new ApiError(400, `Bad value for ${k}`)
     patch[k] = v
@@ -251,6 +337,24 @@ route('PUT', '/api/admin/properties/:id', admin(async ({ params, body }) => {
   if (!Object.keys(patch).length) throw new ApiError(400, 'Nothing to update')
   const r = await one(sql`UPDATE properties SET ${sql(patch)} WHERE id = ${params.id} RETURNING id`)
   if (!r) throw new ApiError(404, 'Property not found')
+  return { ok: true }
+}))
+
+route('POST', '/api/admin/offers/:id', admin(async ({ params, body }) => {
+  const o = await one(sql`SELECT * FROM offers WHERE id = ${params.id}`)
+  if (!o) throw new ApiError(404, 'Offer not found')
+  if (o.status === 'booked') throw new ApiError(400, 'This offer was already booked and paid.')
+  const action = body.action, note = str(body.note, 500), now = Date.now()
+  let status, final = null
+  if (action === 'accept') { status = 'accepted'; final = o.offer_nightly }
+  else if (action === 'counter') {
+    final = Math.round(Number(body.nightlyTzs) / 100) * 100; status = 'countered'
+    if (!(final > 0)) throw new ApiError(400, 'Enter your counter price per night.')
+  } else if (action === 'decline') status = 'declined'
+  else throw new ApiError(400, 'Unknown action')
+  await sql`UPDATE offers SET status = ${status}, final_nightly = ${final}, admin_note = ${note}, decided_at = ${now},
+    expires_at = ${status === 'declined' ? null : now + OFFER_VALID_MS} WHERE id = ${o.id}`
+  await sendOfferDecision(await one(sql`SELECT * FROM offers WHERE id = ${o.id}`))
   return { ok: true }
 }))
 

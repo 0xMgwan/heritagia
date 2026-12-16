@@ -47,6 +47,23 @@ the access email and the admin dashboard all run exactly as for Kawe or Dodoma. 
 - **House rules** (no smoking, no parties, registered guests only) must be ticked before paying and are repeated in the access email.
 - **Support number**: `SUPPORT_PHONE` (default +255 693 758 590) appears in the footer, the floating WhatsApp button, the stay page, the confirmation and the emails.
 
+## Offers ("Make an offer")
+
+On a stay page, after picking dates, a guest can propose a lower nightly price (from 50% of the listed price, at most 3 offers a day).
+It lands in **Admin → Offers** (and in `HOST_EMAIL`, if set). Accept, counter or decline; the guest is emailed a link to book at
+the agreed price, valid for 48 hours. Dates are only held once they book and pay, and each offer can be used for one booking.
+
+## Policies
+
+Cancellation, privacy and damage pages live at `#/policies/cancellation`, `#/policies/privacy` and `#/policies/damage`.
+Edit the wording and numbers in `public/policies.js`. Guests agree to them at checkout. The daily cron deletes ID photos 90 days
+after check-out (7 days for unpaid bookings), as the privacy notice promises.
+
+## Map pin
+
+Each stay can show a public map of the building (Admin → Stays → latitude/longitude; blank = no map). The private Google Maps
+link is sent with the access details after payment.
+
 ## Admin (`/admin`)
 - Revenue, paid bookings, nights sold, and IDs waiting for review.
 - Bookings: view ID and selfie, approve or reject KYC, resend access details, set a per-booking door code, cancel (which frees the dates).
