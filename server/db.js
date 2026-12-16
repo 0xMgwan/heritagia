@@ -97,6 +97,11 @@ CREATE TABLE IF NOT EXISTS payments (
 CREATE INDEX IF NOT EXISTS payments_ref ON payments(provider, provider_ref);
 CREATE INDEX IF NOT EXISTS payments_booking ON payments(booking_ref);
 
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS listed INT NOT NULL DEFAULT 1;      -- 0 = bookable by link only (e.g. the test stay)
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS photos JSONB NOT NULL DEFAULT '[]';
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS nightly_tzs BIGINT;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS discount_pct INT NOT NULL DEFAULT 0;
+
 CREATE TABLE IF NOT EXISTS outbox (
   id BIGSERIAL PRIMARY KEY,
   booking_ref TEXT,
@@ -110,6 +115,8 @@ CREATE TABLE IF NOT EXISTS outbox (
 );
 `
 
+export const SUPPORT_PHONE = process.env.SUPPORT_PHONE || '+255 693 758 590'
+
 const AMEN_COMMON = ['ac', 'heater', 'wifi', 'parking', 'security', 'hot_water']
 const SEED = [
   {
@@ -120,7 +127,11 @@ const SEED = [
     amenities: [...AMEN_COMMON, 'workspace', 'linen'],
     address: 'Mama Samia Apartments, Kawe, Dar es Salaam', door_code: '482916', wifi_ssid: 'Heritagia-Kawe', wifi_password: 'karibu-kawe-2026',
     checkin_notes: 'Show your booking reference to the guard at the gate. Your unit number is on the key box by the door; enter the door code and press the lock button.',
-    host_name: 'Heritagia Host', host_phone: '+255 700 000 000',
+    host_name: 'Heritagia Support', host_phone: SUPPORT_PHONE,
+    photos: [
+      { src: '/img/kawe/building.jpg', alt: 'Mama Samia Apartments in Kawe, with private parking out front' },
+      { src: '/img/kawe/room.jpg', alt: 'The bedroom with a double bed, air conditioning and a kitchenette' },
+    ],
   },
   {
     id: 'dodoma', name: 'Heritagia Dodoma', area: 'Dodoma', city: 'Dodoma', sort: 2,
@@ -130,7 +141,19 @@ const SEED = [
     amenities: [...AMEN_COMMON, 'kitchen', 'sitting_room', 'tv', 'linen'],
     address: 'Heritagia Dodoma, Dodoma', door_code: '735204', wifi_ssid: 'Heritagia-Dodoma', wifi_password: 'karibu-dodoma-2026',
     checkin_notes: 'Show your booking reference to security on arrival. Enter the door code on the keypad and press the lock button.',
-    host_name: 'Heritagia Host', host_phone: '+255 700 000 000',
+    host_name: 'Heritagia Support', host_phone: SUPPORT_PHONE,
+    photos: [],
+  },
+  {
+    // Hidden listing for testing real payments end to end: open /#/stay/test. Not shown on the site.
+    id: 'test', name: 'Heritagia Test Stay', area: 'Test', city: 'Online', sort: 99, listed: 0,
+    tagline: 'A hidden listing for testing real payments with a small amount.',
+    description: 'This stay is not shown on the site and is not a real apartment. Book it to test the full flow: ID check, a real TZS 1,000 mobile money payment, and the access details that follow.',
+    bedrooms: 1, bathrooms: 1, max_guests: 2, price_tzs: 1000, price_usd: 0, color: '#8ec1ff',
+    amenities: ['wifi'],
+    address: 'TEST ONLY — not a real address', door_code: '000000', wifi_ssid: 'Heritagia-Test', wifi_password: 'test-only',
+    checkin_notes: 'This was a test booking. In a real stay, your check-in instructions appear here.',
+    host_name: 'Heritagia Support', host_phone: SUPPORT_PHONE, photos: [],
   },
 ]
 
@@ -140,7 +163,10 @@ export function ready() {
   return readyP ||= (async () => {
     await sql.unsafe(SCHEMA)
     for (const p of SEED) {
-      await sql`INSERT INTO properties ${sql({ ...p, amenities: sql.json(p.amenities) })} ON CONFLICT (id) DO NOTHING`
+      // Photos ship with the code (public/img), so the code owns them; everything else is edited in /admin.
+      await sql`INSERT INTO properties ${sql({ ...p, amenities: sql.json(p.amenities), photos: sql.json(p.photos) })}
+        ON CONFLICT (id) DO UPDATE SET photos = EXCLUDED.photos`
     }
+    await sql`UPDATE properties SET host_phone = ${SUPPORT_PHONE}, host_name = 'Heritagia Support' WHERE host_phone = '+255 700 000 000'`
   })().catch(e => { readyP = null; throw e })
 }

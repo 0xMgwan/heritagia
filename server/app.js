@@ -1,7 +1,8 @@
 // Heritagia API: one Node request handler for /api/*. Vercel runs it as a Function (api/index.js);
 // server/local.js wraps it with a static file server for local dev and self-hosting.
 import crypto from 'node:crypto'
-import { sql, ready } from './db.js'
+import { sql, ready, SUPPORT_PHONE } from './db.js'
+import { quote, DISCOUNTS, MAX_ONLINE_NIGHTS } from '../public/pricing.js'
 import { ApiError, startPayment, refreshBookingPayments, refreshAllPending, verifyNtzsWebhook, onNtzsWebhook, paymentsInfo, normalizePhone, advanceTestMode } from './payments.js'
 import { accessReleased, accessFor, sendAccessDetails, REQUIRE_KYC_APPROVAL } from './notify.js'
 
@@ -9,7 +10,6 @@ const PROD = process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV ===
 const ADMIN_KEY = process.env.ADMIN_KEY || (PROD ? '' : 'dev-admin')
 const CRON_SECRET = process.env.CRON_SECRET || ''
 const HOLD_MS = 30 * 60_000
-const MAX_NIGHTS = 60
 
 // ---------------------------------------------------------------- helpers
 const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s + 'T00:00:00Z'))
@@ -33,7 +33,7 @@ const AMENITY_LABELS = {
 const publicProperty = p => ({
   id: p.id, name: p.name, area: p.area, city: p.city, tagline: p.tagline, description: p.description,
   bedrooms: p.bedrooms, bathrooms: p.bathrooms, maxGuests: p.max_guests, priceTzs: p.price_tzs, priceUsd: p.price_usd,
-  color: p.color, checkinTime: p.checkin_time, checkoutTime: p.checkout_time,
+  color: p.color, checkinTime: p.checkin_time, checkoutTime: p.checkout_time, photos: p.photos, listed: !!p.listed,
   amenities: p.amenities.map(k => ({ key: k, label: AMENITY_LABELS[k] || k })),
 })
 
@@ -46,6 +46,7 @@ async function bookingView(ref) {
   return {
     ref: b.ref, status: b.status, property: publicProperty(p),
     checkIn: b.check_in, checkOut: b.check_out, nights: b.nights, guests: b.guests, amountTzs: b.amount_tzs,
+    nightlyTzs: b.nightly_tzs ?? Math.round(b.amount_tzs / b.nights), discountPct: b.discount_pct, fullTzs: p.price_tzs * b.nights,
     fullName: b.full_name, email: b.email, phone: b.phone, holdUntil: b.hold_until, paidAt: b.paid_at,
     kycStatus, requireKycApproval: REQUIRE_KYC_APPROVAL,
     payment: pay ? { status: pay.status, instructions: pay.instructions, provider: pay.provider, phone: pay.phone, createdAt: pay.created_at } : null,
@@ -79,10 +80,10 @@ function decodeImage(dataUrl) {
 const routes = []
 const route = (method, pattern, handler) => routes.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), handler })
 
-route('GET', '/api/config', () => ({ payments: paymentsInfo(), requireKycApproval: REQUIRE_KYC_APPROVAL, today: todayEAT() }))
+route('GET', '/api/config', () => ({ payments: paymentsInfo(), requireKycApproval: REQUIRE_KYC_APPROVAL, today: todayEAT(), support: SUPPORT_PHONE, discounts: DISCOUNTS, maxNights: MAX_ONLINE_NIGHTS }))
 
 route('GET', '/api/properties', async () =>
-  (await sql`SELECT * FROM properties WHERE active = 1 ORDER BY sort`).map(publicProperty))
+  (await sql`SELECT * FROM properties WHERE active = 1 AND listed = 1 ORDER BY sort`).map(publicProperty))
 
 route('GET', '/api/properties/:id', async ({ params }) => {
   const p = await one(sql`SELECT * FROM properties WHERE id = ${params.id} AND active = 1`)
@@ -100,7 +101,7 @@ route('POST', '/api/bookings', async ({ body }) => {
   if (checkIn < todayEAT()) throw new ApiError(400, 'Check-in cannot be in the past.')
   const nights = nightsBetween(checkIn, checkOut)
   if (nights < 1) throw new ApiError(400, 'Check-out must be after check-in.')
-  if (nights > MAX_NIGHTS) throw new ApiError(400, `Online bookings are up to ${MAX_NIGHTS} nights. Contact us for longer stays.`)
+  if (nights > MAX_ONLINE_NIGHTS) throw new ApiError(400, `Online bookings are up to ${MAX_ONLINE_NIGHTS} nights. For a monthly rate, WhatsApp us on ${SUPPORT_PHONE}.`, 'too_long')
   const guests = Math.trunc(Number(body.guests))
   if (!(guests >= 1 && guests <= p.max_guests)) throw new ApiError(400, `This stay sleeps up to ${p.max_guests}.`)
 
@@ -116,17 +117,19 @@ route('POST', '/api/bookings', async ({ body }) => {
   if (idNumber.length < 5) throw new ApiError(400, 'Enter your ID number.')
   if (!isDate(dob) || nightsBetween(dob, todayEAT()) < 18 * 365.25) throw new ApiError(400, 'The lead guest must be 18 or older.')
   if (!k.consent) throw new ApiError(400, 'Please confirm the ID consent.')
+  if (!body.rulesAccepted) throw new ApiError(400, 'Please agree to the house rules: no smoking and no parties.')
   const idFront = decodeImage(k.idFront), selfie = decodeImage(k.selfie)
 
   const ref = newRef(), token = crypto.randomBytes(18).toString('base64url'), now = Date.now()
+  const q = quote(p.price_tzs, nights)
   await sql.begin(async tx => {
     // one booking at a time per stay, so two guests can't take the same nights
     await tx`SELECT pg_advisory_xact_lock(hashtext(${p.id}))`
     const [clash] = await tx`SELECT 1 FROM bookings WHERE property_id = ${p.id} AND check_in < ${checkOut} AND check_out > ${checkIn}
       AND (status = 'paid' OR (status = 'awaiting_payment' AND hold_until > ${now})) LIMIT 1`
     if (clash) throw new ApiError(409, 'Sorry — those dates were just taken. Please pick different dates.', 'dates_taken')
-    await tx`INSERT INTO bookings (ref, token, property_id, check_in, check_out, nights, guests, amount_tzs, full_name, email, phone, nationality, arrival_note, status, hold_until, created_at)
-      VALUES (${ref}, ${token}, ${p.id}, ${checkIn}, ${checkOut}, ${nights}, ${guests}, ${nights * p.price_tzs}, ${fullName}, ${email}, ${phone}, ${nationality},
+    await tx`INSERT INTO bookings (ref, token, property_id, check_in, check_out, nights, guests, amount_tzs, nightly_tzs, discount_pct, full_name, email, phone, nationality, arrival_note, status, hold_until, created_at)
+      VALUES (${ref}, ${token}, ${p.id}, ${checkIn}, ${checkOut}, ${nights}, ${guests}, ${q.total}, ${q.nightly}, ${q.pct}, ${fullName}, ${email}, ${phone}, ${nationality},
         ${str(body.arrivalNote, 500)}, 'awaiting_payment', ${now + HOLD_MS}, ${now})`
     await tx`INSERT INTO kyc (booking_ref, id_type, id_number, date_of_birth, id_front, id_front_type, selfie, selfie_type, created_at)
       VALUES (${ref}, ${idType}, ${idNumber}, ${dob}, ${idFront.buf}, ${idFront.type}, ${selfie.buf}, ${selfie.type}, ${now})`
@@ -235,9 +238,9 @@ route('POST', '/api/admin/bookings/:ref/door-code', admin(async ({ params, body 
   return { ok: true }
 }))
 
-const EDITABLE = ['name', 'area', 'city', 'tagline', 'description', 'bedrooms', 'bathrooms', 'max_guests', 'price_tzs', 'price_usd', 'active',
+const EDITABLE = ['listed', 'name', 'area', 'city', 'tagline', 'description', 'bedrooms', 'bathrooms', 'max_guests', 'price_tzs', 'price_usd', 'active',
   'address', 'maps_url', 'door_code', 'wifi_ssid', 'wifi_password', 'checkin_time', 'checkout_time', 'checkin_notes', 'host_name', 'host_phone']
-const NUMERIC = new Set(['bedrooms', 'bathrooms', 'max_guests', 'price_tzs', 'price_usd', 'active'])
+const NUMERIC = new Set(['listed', 'bedrooms', 'bathrooms', 'max_guests', 'price_tzs', 'price_usd', 'active'])
 route('PUT', '/api/admin/properties/:id', admin(async ({ params, body }) => {
   const patch = {}
   for (const k of EDITABLE) if (k in body) {

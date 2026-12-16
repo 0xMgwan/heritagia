@@ -99,7 +99,8 @@ function lightbox(src) { const l = Object.assign(document.createElement('div'), 
 
 const FIELDS = [
   ['name', 'Name'], ['area', 'Area'], ['city', 'City'], ['price_tzs', 'Price / night (TZS)', 'number'], ['price_usd', 'Price / night (USD, display)', 'number'], ['max_guests', 'Max guests', 'number'],
-  ['bedrooms', 'Bedrooms', 'number'], ['bathrooms', 'Bathrooms', 'number'], ['active', 'Listed (1 = yes, 0 = hidden)', 'number'],
+  ['bedrooms', 'Bedrooms', 'number'], ['bathrooms', 'Bathrooms', 'number'], ['active', 'Bookable (1 = yes, 0 = closed)', 'number'],
+  ['listed', 'Shown on site (0 = link only)', 'number'],
   ['tagline', 'Tagline', 'text', 'wide'], ['description', 'Description', 'area', 'wide'],
   ['address', 'Address (private)', 'text', 'wide'], ['maps_url', 'Google Maps link (private)', 'text', 'wide'],
   ['door_code', 'Door code (private)'], ['wifi_ssid', 'Wi-Fi network (private)'], ['wifi_password', 'Wi-Fi password (private)'],
@@ -109,7 +110,8 @@ const FIELDS = [
 function stays() {
   document.getElementById('panel').innerHTML = data.properties.map(p => `
     <form class="card" data-prop="${esc(p.id)}" style="margin-bottom:22px">
-      <h2 class="display" style="font-size:38px;margin-bottom:16px">${esc(p.name)}</h2>
+      <h2 class="display" style="font-size:38px;margin-bottom:6px">${esc(p.name)}</h2>
+      <p class="mute" style="font-weight:600;margin-bottom:16px">Link: <a href="/#/stay/${esc(p.id)}" target="_blank">/#/stay/${esc(p.id)}</a>${p.listed ? '' : ' · <b>hidden from the site</b>'}</p>
       <div class="prop-form">${FIELDS.map(([k, l, t = 'text', w = '']) => `<div class="${w}"><label class="label">${l}</label>${t === 'area'
         ? `<textarea class="field" name="${k}">${esc(p[k])}</textarea>` : `<input class="field" name="${k}" type="${t}" value="${esc(p[k])}">`}</div>`).join('')}</div>
       <button class="btn gold" style="margin-top:18px">Save ${esc(p.area)}</button>

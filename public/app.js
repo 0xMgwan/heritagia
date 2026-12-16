@@ -1,4 +1,5 @@
 import { icon, illustration } from './art.js'
+import { quote, DISCOUNTS, MAX_ONLINE_NIGHTS } from './pricing.js'
 
 const $app = document.getElementById('app')
 document.getElementById('yr').textContent = new Date().getFullYear()
@@ -27,6 +28,14 @@ function toast(msg) {
   document.body.append(t); setTimeout(() => t.remove(), 2600)
 }
 async function copy(text, what) { try { await navigator.clipboard.writeText(text); toast(`${what} copied`) } catch { toast(text) } }
+
+/** A stay's first photo (themed frame) or, until photos exist, its illustration. */
+const art = (p, { hover = false } = {}) => p.photos?.length
+  ? `<div class="photo${hover && p.photos[1] ? ' swap' : ''}"><img src="${esc(p.photos[0].src)}" alt="${esc(p.photos[0].alt)}" loading="lazy">${hover && p.photos[1] ? `<img class="alt" src="${esc(p.photos[1].src)}" alt="" loading="lazy">` : ''}</div>`
+  : illustration(p.id, p.color)
+const supportPhone = () => config.support || '+255 693 758 590'
+const waLink = text => `https://wa.me/${supportPhone().replace(/\D/g, '')}${text ? '?text=' + encodeURIComponent(text) : ''}`
+const RULES = [['nosmoke', 'No smoking anywhere in the apartment'], ['noparty', 'No parties or events'], ['guests', 'Only registered guests stay overnight']]
 
 const errBox = msg => msg ? `<div class="err" role="alert">${icon('alert', 20)}<span>${esc(msg)}</span></div>` : ''
 const spin = '<span class="spin"></span>'
@@ -97,6 +106,16 @@ async function home(anchor) {
     <div class="stays">${props.map(stayCard).join('')}</div>
   </div></section>
 
+  <section class="block calc-band" id="calc"><div class="wrap calc-wrap">
+    <div>
+      <span class="kicker"><i></i> Kikokotoo cha kukaa</span>
+      <h2 class="display" style="font-size:clamp(46px,6vw,78px);margin:16px 0 14px">Stay longer, <span class="hl">pay less.</span></h2>
+      <p class="mute" style="font-weight:600;max-width:460px">Every night you add brings the nightly price down. Dial in your stay and see exactly what you’d pay — the discount is applied automatically when you book.</p>
+      <div class="tiers" id="tiers"></div>
+    </div>
+    <div id="calc-device"></div>
+  </div></section>
+
   <section class="block" id="how" style="padding-top:20px"><div class="wrap">
     <div class="sec-head"><h2 class="display">Five steps to your <span class="hl red">keys</span></h2><p>No back-and-forth on WhatsApp. Everything happens here, in about three minutes.</p></div>
     <div class="steps">
@@ -122,22 +141,109 @@ async function home(anchor) {
       <span class="stamp green" style="transform:rotate(-6deg);margin-left:20px">Unlocks on payment</span>
     </div>
   </div></section>`
+  stayCalculator(props)
   if (anchor) requestAnimationFrame(() => document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth' }))
 }
 
-const postcard = (p, cls) => `<a class="postcard ${cls}" href="#/stay/${p.id}">${illustration(p.id, p.color)}<div class="pc-foot"><b>${esc(p.area)}</b><span class="chip">${p.bedrooms} bed · ${usd(p.priceUsd)}</span></div></a>`
+// ------------------------------------------------------------------ stay calculator (homepage)
+function stayCalculator(props) {
+  const dev = document.getElementById('calc-device'), tiersEl = document.getElementById('tiers')
+  if (!dev || !props.length) return
+  const st = { i: 0, n: 7, typed: '' }
+  const max = config.maxNights || MAX_ONLINE_NIGHTS
+  const pad = n => String(n).padStart(2, '0')
+  const rows = [{ min: 1, pct: 0, label: '1–2 nights' }, ...DISCOUNTS]
+
+  function draw() {
+    const p = props[st.i], long = st.n > max
+    const q = quote(p.priceTzs, Math.min(st.n, max), p.priceUsd)
+    const tier = long ? null : q.tier
+    tiersEl.innerHTML = rows.map((t, k) => {
+      const next = rows[k + 1], on = !long && st.n >= t.min && (!next || st.n < next.min)
+      return `<button class="tier${on ? ' on' : ''}" data-n="${t.min}"><b>${t.pct ? `−${t.pct}%` : 'Full'}</b><span>${t.min === 1 ? '1–2 nights' : t.label}</span><small>${tzs(quote(p.priceTzs, t.min).nightly)}/night</small></button>`
+    }).join('') + `<button class="tier${long ? ' on' : ''}" data-n="${max + 1}"><b>Ask</b><span>${max + 1}+ nights</span><small>Monthly rate</small></button>`
+    const nextTier = DISCOUNTS.find(t => t.min > st.n)
+    const hint = long ? 'Monthly stays are priced by the host' : nextTier && nextTier.min - st.n <= 4 ? `+${nextTier.min - st.n} night${nextTier.min - st.n > 1 ? 's' : ''} → ${nextTier.pct}% off` : tier ? `${tier.pct}% off every night` : 'Add nights to save'
+    dev.innerHTML = `
+      <div class="device">
+        <div class="dv-top"><span class="dv-brand">HERITAGIA <b>KIKOKOTOO</b></span><i class="dv-led${tier || long ? ' on' : ''}"></i></div>
+        <div class="dv-stays">${props.map((x, k) => `<button data-i="${k}" class="${k === st.i ? 'on' : ''}">${esc(x.area)}</button>`).join('')}</div>
+        <div class="lcd" aria-live="polite">
+          <div class="lcd-row"><span>STAY: ${esc(p.area.toUpperCase())}</span><span>${long ? `${max + 1}+` : `${pad(st.n)}/${max}`}</span></div>
+          ${long ? `<div class="lcd-big lcd-msg">CONTACT<br>HOST</div>` : `
+          <div class="lcd-big"><span class="lcd-num${q.total >= 1e6 ? ' long' : ''}">${q.total.toLocaleString('en-US')}</span><span class="lcd-unit">TZS</span></div>`}
+          <div class="lcd-slider"><span>◂ WIKENDI</span><input type="range" min="1" max="${max + 1}" value="${Math.min(st.n, max + 1)}" id="calc-range" aria-label="Number of nights"><span>MWEZI ▸</span></div>
+          <div class="lcd-row lcd-small"><span>${long ? 'MONTHLY RATE ON REQUEST' : `${pad(st.n)} NIGHTS × ${q.nightly.toLocaleString('en-US')}`}</span><span>${long ? '' : q.save ? `SAVE ${q.save.toLocaleString('en-US')}` : 'FULL PRICE'}</span></div>
+          <div class="lcd-row lcd-small"><span>${esc(hint.toUpperCase())}</span><span>${!long && p.priceUsd ? `≈ $${q.totalUsd.toLocaleString('en-US')}` : ''}</span></div>
+        </div>
+        <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(k => `<button class="key" data-k="${k}">${k}</button>`).join('')}
+          <button class="key" data-k="del" aria-label="Delete">${icon('back', 22)}</button><button class="key" data-k="0">0</button>
+          <button class="key go" data-k="go" aria-label="${long ? 'Contact the host' : 'Book these nights'}">${icon('arrow', 22)}</button></div>
+        ${long
+          ? `<a class="dv-print" href="${waLink(`Hi Heritagia, I'd like a monthly rate for ${p.name} (${st.n}+ nights).`)}" target="_blank" rel="noopener">${icon('chat', 20)} WhatsApp for a monthly rate</a>`
+          : `<a class="dv-print" href="#/stay/${p.id}?n=${st.n}">${icon('cal', 20)} Book ${st.n} night${st.n > 1 ? 's' : ''} — pick dates</a>`}
+      </div>`
+  }
+  const set = n => { st.n = Math.max(1, Math.min(n, 99)); draw() }
+  tiersEl.addEventListener('click', e => { const t = e.target.closest('[data-n]'); if (t) { st.typed = ''; set(+t.dataset.n) } })
+  dev.addEventListener('input', e => { if (e.target.id === 'calc-range') { st.typed = ''; set(+e.target.value) } })
+  dev.addEventListener('click', e => {
+    const s2 = e.target.closest('[data-i]'); if (s2) { st.i = +s2.dataset.i; return draw() }
+    const k = e.target.closest('[data-k]')?.dataset.k; if (!k) return
+    if (k === 'go') return dev.querySelector('.dv-print').click()
+    if (k === 'del') { st.typed = st.typed.slice(0, -1); return set(+st.typed || 1) }
+    st.typed = (st.typed + k).slice(-2).replace(/^0/, '')
+    if (st.typed) set(+st.typed)
+  })
+  draw()
+}
+
+const postcard = (p, cls) => `<a class="postcard ${cls}" href="#/stay/${p.id}">${art(p)}<div class="pc-foot"><b>${esc(p.area)}</b><span class="chip">${p.bedrooms} bed · ${usd(p.priceUsd)}</span></div></a>`
 
 const stayCard = p => `
   <a class="stay-card" href="#/stay/${p.id}">
-    <div class="art">${illustration(p.id, p.color)}<span class="chip ink">${icon('pin', 14)} ${esc(p.area)}, ${esc(p.city)}</span></div>
+    <div class="art">${art(p, { hover: true })}<span class="chip ink">${icon('pin', 14)} ${esc(p.area)}, ${esc(p.city)}</span></div>
     <div class="body">
       <h3 class="display">${esc(p.name)}</h3>
       <div class="facts"><span>${icon('bed', 18)} ${p.bedrooms} bedroom${p.bedrooms > 1 ? 's' : ''}</span><span>${icon('bath', 18)} ${p.bathrooms} bath</span><span>${icon('users', 18)} Up to ${p.maxGuests}</span></div>
       <p class="mute" style="font-weight:600">${esc(p.tagline)}</p>
       <div class="amen">${p.amenities.slice(0, 6).map(a => `<span class="chip">${icon(a.key, 14)} ${esc(a.label)}</span>`).join('')}${p.amenities.length > 6 ? `<span class="chip gold">+${p.amenities.length - 6} more</span>` : ''}</div>
-      <div class="foot"><div class="price"><b>${tzs(p.priceTzs)}</b> <span>/ night</span><small>about ${usd(p.priceUsd)} a night</small></div><span class="btn gold small">View & book ${icon('arrow', 16)}</span></div>
+      <div class="foot"><div class="price"><b>${tzs(p.priceTzs)}</b> <span>/ night</span><small>about ${usd(p.priceUsd)} a night · up to ${DISCOUNTS.at(-1).pct}% off long stays</small></div><span class="btn gold small">View & book ${icon('arrow', 16)}</span></div>
     </div>
   </a>`
+
+// ------------------------------------------------------------------ gallery (stay page)
+function gallery(p) {
+  if (!p.photos?.length) return `<div class="stay-hero">${illustration(p.id, p.color)}</div>`
+  return `<div class="gallery">
+    <button class="g-main" id="g-main" aria-label="View photo full size">
+      <div class="photo">${p.photos.map((ph, i) => `<img src="${esc(ph.src)}" alt="${esc(ph.alt)}" class="${i ? '' : 'on'}" ${i ? 'loading="lazy"' : ''}>`).join('')}</div>
+      <span class="chip g-count"><span id="g-i">1</span> / ${p.photos.length} ${icon('expand', 14)}</span>
+    </button>
+    ${p.photos.length > 1 ? `<div class="g-thumbs">${p.photos.map((ph, i) => `<button class="g-thumb${i ? '' : ' on'}" data-g="${i}" aria-label="Photo ${i + 1}"><img src="${esc(ph.src)}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}
+  </div>`
+}
+function bindGallery(p) {
+  const main = document.getElementById('g-main'); if (!main) return
+  let cur = 0
+  const show = i => {
+    cur = i
+    main.querySelectorAll('img').forEach((im, k) => im.classList.toggle('on', k === i))
+    document.querySelectorAll('.g-thumb').forEach((t, k) => t.classList.toggle('on', k === i))
+    document.getElementById('g-i').textContent = i + 1
+  }
+  document.querySelectorAll('.g-thumb').forEach(t => t.onclick = () => show(+t.dataset.g))
+  main.onclick = () => {
+    const lb = Object.assign(document.createElement('div'), { className: 'lightbox' })
+    const paint = () => { lb.innerHTML = `<img src="${esc(p.photos[cur].src)}" alt="${esc(p.photos[cur].alt)}"><p>${esc(p.photos[cur].alt)}</p>
+      ${p.photos.length > 1 ? `<button class="icon-btn lb-prev" aria-label="Previous">${icon('left')}</button><button class="icon-btn lb-next" aria-label="Next">${icon('right')}</button>` : ''}` }
+    const step = d => { show((cur + d + p.photos.length) % p.photos.length); paint() }
+    const key = e => { if (e.key === 'Escape') close(); if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1) }
+    const close = () => { lb.remove(); removeEventListener('keydown', key) }
+    lb.onclick = e => { if (e.target.closest('.lb-next')) step(1); else if (e.target.closest('.lb-prev')) step(-1); else close() }
+    addEventListener('keydown', key); paint(); document.body.append(lb)
+  }
+}
 
 // ------------------------------------------------------------------ calendar
 function calendar(el, { booked, today, onChange, state }) {
@@ -176,8 +282,13 @@ function calendar(el, { booked, today, onChange, state }) {
     const m = e.target.closest('[data-m]'); if (m) { view = m.dataset.m; return draw() }
     const b = e.target.closest('[data-d]'); if (!b) return
     const d = b.dataset.d
-    if (!state.start || state.end || d <= state.start) { state.start = d; state.end = null }
-    else state.end = d
+    if (!state.start || state.end || d <= state.start) {
+      state.start = d; state.end = null
+      if (state.preset) { // from the calculator: select the chosen number of nights if they're free
+        const e = addDays(d, state.preset), lim = firstBlockedAfter(d)
+        if (!lim || e <= lim) { state.end = e; state.preset = null }
+      }
+    } else state.end = d
     draw(); onChange()
   })
   draw()
@@ -186,13 +297,15 @@ function calendar(el, { booked, today, onChange, state }) {
 // ------------------------------------------------------------------ stay page
 async function stayPage(id, q) {
   const p = await api('/api/properties/' + id)
-  const state = { start: q.get('in') || null, end: q.get('out') || null, guests: Math.min(Number(q.get('g')) || Math.min(2, p.maxGuests), p.maxGuests) }
+  const state = { start: q.get('in') || null, end: q.get('out') || null, guests: Math.min(Number(q.get('g')) || Math.min(2, p.maxGuests), p.maxGuests),
+    preset: Math.min(Number(q.get('n')) || 0, config.maxNights || MAX_ONLINE_NIGHTS) || null }
+  const max = config.maxNights || MAX_ONLINE_NIGHTS
   $app.innerHTML = `
   <div class="wrap fade-in">
     <div class="crumbs"><a href="#/stays">${icon('back', 18)} All stays</a><span class="mute">/</span><span>${esc(p.area)}</span></div>
     <div class="stay-layout">
       <div>
-        <div class="stay-hero">${illustration(p.id, p.color)}</div>
+        ${gallery(p)}
         <span class="kicker" style="margin-top:28px">${icon('pin', 14)} ${esc(p.area)}, ${esc(p.city)}</span>
         <h1 class="display stay-title" style="margin-top:14px">${esc(p.name)}</h1>
         <div class="facts-row">
@@ -209,10 +322,14 @@ async function stayPage(id, q) {
           <div>${icon('id')} Lead guest 18+ with a valid photo ID</div>
           <div>${icon('key')} Self check-in with a private door code</div>
           <div>${icon('lock')} Address and codes shared after payment</div>
+          ${RULES.map(([ic, t]) => `<div class="rule-no">${icon(ic)} ${t}</div>`).join('')}
         </div>
+        <a class="support-line" href="${waLink(`Hi Heritagia, I have a question about ${p.name}.`)}" target="_blank" rel="noopener">${icon('chat', 20)}<span>Questions before you book? <b>WhatsApp or call ${esc(supportPhone())}</b></span>${icon('right', 18)}</a>
       </div>
       <aside class="card book-box" id="book-box">
-        <div class="bb-price"><b>${tzs(p.priceTzs)}</b><span class="mute" style="font-weight:700">/ night · ≈ ${usd(p.priceUsd)}</span></div>
+        <div class="bb-price"><b>${tzs(p.priceTzs)}</b><span class="mute" style="font-weight:700">/ night${p.priceUsd ? ` · ≈ ${usd(p.priceUsd)}` : ''}</span></div>
+        <div class="disc-strip">${DISCOUNTS.map(t => `<span>${t.min}+ nights <b>−${t.pct}%</b></span>`).join('')}</div>
+        ${state.preset ? `<div class="note" style="margin-bottom:14px">${icon('cal', 18)}<span>Pick your check-in date and we’ll select <b>${state.preset} nights</b>.</span></div>` : ''}
         <div class="dates-pill"><div><small>Check-in</small><b id="d-in">Add date</b></div><div><small>Check-out</small><b id="d-out">Add date</b></div></div>
         <div id="cal"></div>
         <div class="stepper" style="margin-top:16px"><span>${icon('users', 18)} Guests</span><div class="ctr">
@@ -235,18 +352,29 @@ async function stayPage(id, q) {
     document.getElementById('g-minus').disabled = state.guests <= 1
     document.getElementById('g-plus').disabled = state.guests >= p.maxGuests
     const n = state.start && state.end ? nightsBetween(state.start, state.end) : 0
-    document.getElementById('bd').innerHTML = n ? `<div class="breakdown"><div><span>${tzs(p.priceTzs)} × ${n} night${n > 1 ? 's' : ''}</span><span>${tzs(p.priceTzs * n)}</span></div>
-      <div class="tot"><span>Total</span><span>${tzs(p.priceTzs * n)}</span></div><div class="mute" style="font-size:13px"><span>≈ ${usd(p.priceUsd * n)}</span><span>No extra fees</span></div></div>` : ''
+    const qt = quote(p.priceTzs, n, p.priceUsd), tooLong = n > max
+    const next = DISCOUNTS.find(t => t.min > n)
+    document.getElementById('bd').innerHTML = tooLong ? `<div class="note" style="margin:16px 0">${icon('info', 18)}<span>${n} nights is longer than we book online. WhatsApp us for a monthly rate.</span></div>`
+      : n ? `<div class="breakdown"><div><span>${tzs(p.priceTzs)} × ${n} night${n > 1 ? 's' : ''}</span><span>${tzs(qt.full)}</span></div>
+      ${qt.save ? `<div class="save"><span>${icon('tag', 15)} Long-stay discount (${qt.pct}%)</span><span>−${tzs(qt.save)}</span></div>` : ''}
+      <div class="tot"><span>Total</span><span>${tzs(qt.total)}</span></div><div class="mute" style="font-size:13px"><span>${p.priceUsd ? `≈ ${usd(qt.totalUsd)}` : ''}</span><span>No extra fees</span></div>
+      ${next && next.min - n <= 3 ? `<div class="nudge">${icon('tag', 15)} Add ${next.min - n} more night${next.min - n > 1 ? 's' : ''} to get ${next.pct}% off every night</div>` : ''}</div>` : ''
     const r = document.getElementById('reserve')
-    r.disabled = !n; r.innerHTML = n ? `Reserve ${n} night${n > 1 ? 's' : ''} ${icon('arrow', 18)}` : state.start ? 'Pick check-out' : 'Select dates'
-    document.getElementById('mb-price').textContent = n ? tzs(p.priceTzs * n) : tzs(p.priceTzs)
-    document.getElementById('mb-sub').textContent = n ? `${n} night${n > 1 ? 's' : ''} · ${fmt(state.start)} – ${fmt(state.end)}` : `per night · ≈ ${usd(p.priceUsd)}`
+    r.disabled = !n && !tooLong
+    r.innerHTML = tooLong ? `${icon('chat', 18)} WhatsApp for a monthly rate` : n ? `Reserve ${n} night${n > 1 ? 's' : ''} ${icon('arrow', 18)}` : state.start ? 'Pick check-out' : 'Select dates'
+    document.getElementById('mb-price').textContent = n && !tooLong ? tzs(qt.total) : tzs(p.priceTzs)
+    document.getElementById('mb-sub').textContent = n ? `${n} night${n > 1 ? 's' : ''}${qt.pct && !tooLong ? ` · ${qt.pct}% off` : ''} · ${fmt(state.start)} – ${fmt(state.end)}` : `per night${p.priceUsd ? ` · ≈ ${usd(p.priceUsd)}` : ''}`
     document.getElementById('mb-go').textContent = n ? 'Reserve' : 'Check dates'
   }
   calendar(document.getElementById('cal'), { booked: p.booked, today: config.today, state, onChange: update })
   document.getElementById('g-minus').onclick = () => { state.guests--; update() }
   document.getElementById('g-plus').onclick = () => { state.guests++; update() }
-  document.getElementById('reserve').onclick = () => { location.hash = `#/book/${p.id}?in=${state.start}&out=${state.end}&g=${state.guests}` }
+  document.getElementById('reserve').onclick = () => {
+    const n = nightsBetween(state.start, state.end)
+    if (n > max) return window.open(waLink(`Hi Heritagia, I'd like a monthly rate for ${p.name}: ${fmt(state.start)} – ${fmt(state.end)} (${n} nights).`), '_blank', 'noopener')
+    location.hash = `#/book/${p.id}?in=${state.start}&out=${state.end}&g=${state.guests}`
+  }
+  bindGallery(p)
   update()
 }
 
@@ -257,8 +385,7 @@ const ID_TYPES = [['nida', 'NIDA card'], ['passport', 'Passport'], ['driving_lic
 let draft = null
 
 async function bookPage(id, q) {
-  const p = (await getProperties()).find(x => x.id === id)
-  if (!p) throw new Error('Stay not found.')
+  const p = await api('/api/properties/' + id)
   const checkIn = q.get('in'), checkOut = q.get('out'), guests = Number(q.get('g')) || 1
   if (!checkIn || !checkOut || nightsBetween(checkIn, checkOut) < 1) { location.hash = `#/stay/${id}`; return }
   const key = `${id}|${checkIn}|${checkOut}|${guests}`
@@ -266,21 +393,21 @@ async function bookPage(id, q) {
     const saved = JSON.parse(sessionStorage.getItem('heritagia.draft') || 'null')
     draft = { key, step: 1, details: saved?.details || { nationality: 'Tanzania' }, kyc: { idType: 'nida' }, error: '' }
   }
-  const nights = nightsBetween(checkIn, checkOut), total = nights * p.priceTzs
+  const nights = nightsBetween(checkIn, checkOut), qt = quote(p.priceTzs, nights, p.priceUsd), total = qt.total
   const persist = () => sessionStorage.setItem('heritagia.draft', JSON.stringify({ details: draft.details }))
 
   const summary = `
     <aside class="summary">
-      <div class="summary-art">${illustration(p.id, p.color)}</div>
+      <div class="summary-art">${art(p)}</div>
       <div class="ticket"><div class="t-side">Heritagia</div><div class="t-body">
         <small class="mute" style="font-weight:800">${esc(p.area)}, ${esc(p.city)}</small>
         <h3>${esc(p.name)}</h3>
         <div class="mini-rows" style="margin-top:6px">
           <div><span>Check-in</span><b>${fmt(checkIn)}</b></div><div><span>Check-out</span><b>${fmt(checkOut)}</b></div>
-          <div><span>Guests</span><b>${guests}</b></div><div><span>${nights} night${nights > 1 ? 's' : ''} × ${tzs(p.priceTzs)}</span><b></b></div>
+          <div><span>Guests</span><b>${guests}</b></div><div><span>${nights} night${nights > 1 ? 's' : ''} × ${tzs(qt.nightly)}</span><b></b></div>${qt.save ? `<div><span>Long-stay discount</span><b>−${qt.pct}%</b></div>` : ''}
         </div>
         <div style="border-top:2.5px dashed var(--ink);margin-top:8px;padding-top:10px;display:flex;justify-content:space-between;align-items:end">
-          <span style="font-weight:800">Total</span><span><b class="display" style="font-size:30px">${tzs(total)}</b><br><small style="font-weight:700">≈ ${usd(p.priceUsd * nights)}</small></span></div>
+          <span style="font-weight:800">Total</span><span><b class="display" style="font-size:30px">${tzs(total)}</b>${p.priceUsd ? `<br><small style="font-weight:700">≈ ${usd(qt.totalUsd)}</small>` : ''}${qt.save ? `<br><small style="font-weight:800;color:var(--green)">You save ${tzs(qt.save)}</small>` : ''}</span></div>
         <div class="barcode" style="margin-top:6px"></div>
       </div></div>
       <p style="margin-top:14px;font-size:13px;font-weight:700" class="row"><a href="#/stay/${p.id}?in=${checkIn}&out=${checkOut}&g=${guests}">${icon('cal', 16)}</a><a href="#/stay/${p.id}?in=${checkIn}&out=${checkOut}&g=${guests}">Change dates</a></p>
@@ -326,17 +453,22 @@ async function bookPage(id, q) {
         <div><span>ID</span><b>${esc(ID_TYPES.find(x => x[0] === k.idType)?.[1])} · ${esc(k.idNumber)}</b></div>
         <div><span>Stay</span><b>${esc(p.name)} · ${nights} night${nights > 1 ? 's' : ''}, ${guests} guest${guests > 1 ? 's' : ''}</b></div>
         <div><span>Dates</span><b>${fmtLong(checkIn)} → ${fmtLong(checkOut)}</b></div>
+        ${qt.save ? `<div><span>Long-stay discount</span><b style="color:var(--green)">−${qt.pct}% · you save ${tzs(qt.save)}</b></div>` : ''}
         <div style="background:color-mix(in srgb,var(--gold) 25%,var(--paper))"><span style="color:var(--ink);font-weight:800">Total to pay</span><b style="font-size:18px">${tzs(total)}</b></div>
       </div>
       <div style="margin-top:22px"><label class="label" for="payPhone">Pay with mobile money number</label>
         <div class="prefix"><span>+255</span><input class="field" id="payPhone" type="tel" inputmode="tel" value="${esc(draft.payPhone ?? d.phone)}"></div>
         <div class="nets" style="margin-top:12px"><span class="chip">M-Pesa</span><span class="chip">Airtel Money</span><span class="chip">Mixx by Yas</span><span class="chip">HaloPesa</span><span class="chip">TTCL Pesa</span></div>
       </div>
+      <div class="house-rules"><b>House rules</b>
+        <ul>${RULES.map(([ic, t]) => `<li>${icon(ic, 18)} ${t}</li>`).join('')}</ul>
+        <label class="check"><input type="checkbox" id="rules" ${draft.rules ? 'checked' : ''}><span>I agree to the house rules. Breaking them can end the stay without a refund.</span></label>
+      </div>
       ${config.payments.provider === 'demo' ? `<div class="note" style="margin-top:18px">${icon('info', 18)}<span>Demo mode: no real money moves; the payment confirms itself after a few seconds. Add an nTZS API key to take real payments.</span></div>` : ''}
       ${!config.payments.enabled ? `<div class="note" style="margin-top:18px">${icon('info', 18)}<span>Online payments are not switched on yet.</span></div>` : ''}
       ${errBox(draft.error)}
       <div class="actions"><button class="btn" id="prev">${icon('back', 18)} Back</button><button class="btn green" id="pay" ${config.payments.enabled ? '' : 'disabled'}>${icon('lock', 18)} Pay ${tzs(total)}</button></div>
-      <p class="mute" style="font-size:13px;font-weight:600;margin-top:14px">Payments are processed in Tanzanian shillings through nTZS. By paying you agree to the house rules.</p>`
+      <p class="mute" style="font-size:13px;font-weight:600;margin-top:14px">Payments are processed in Tanzanian shillings through nTZS. Questions? <a href="${waLink('Hi Heritagia, I have a question about my booking.')}" target="_blank" rel="noopener">WhatsApp ${esc(supportPhone())}</a></p>`
     const anim = draft.shown !== s ? 'fade-in' : ''; draft.shown = s
     $app.innerHTML = `<div class="wrap ${anim}"><div class="crumbs"><a href="#/stay/${p.id}">${icon('back', 18)} ${esc(p.name)}</a></div><div class="flow"><div>${progress(s)}${body}</div>${summary}</div></div>`
     bind()
@@ -386,14 +518,15 @@ async function bookPage(id, q) {
     }
     if (draft.step === 3) {
       $('pay').onclick = async () => {
-        draft.payPhone = $('payPhone').value.trim()
+        draft.payPhone = $('payPhone').value.trim(); draft.rules = $('rules').checked
+        if (!draft.rules) { draft.error = 'Please agree to the house rules: no smoking and no parties.'; return draw() }
         if (!validPhone(draft.payPhone)) { draft.error = 'Enter the Tanzanian mobile money number to charge, e.g. 0712 345 678.'; return draw() }
         const btn = $('pay'); btn.disabled = true; btn.innerHTML = `${spin} Holding your dates…`
         try {
           if (!draft.created) {
             const d = draft.details
             draft.created = await api('/api/bookings', { method: 'POST', body: {
-              propertyId: p.id, checkIn, checkOut, guests, fullName: d.fullName, email: d.email, phone: d.phone, nationality: d.nationality, arrivalNote: d.arrivalNote, kyc: draft.kyc } })
+              propertyId: p.id, checkIn, checkOut, guests, fullName: d.fullName, email: d.email, phone: d.phone, nationality: d.nationality, arrivalNote: d.arrivalNote, kyc: draft.kyc, rulesAccepted: true } })
             store.save({ ref: draft.created.ref, token: draft.created.token, property: p.name, checkIn, checkOut })
           }
           btn.innerHTML = `${spin} Sending request to your phone…`
@@ -524,8 +657,10 @@ async function bookingPage(ref, q) {
         <div style="display:grid;gap:18px">
           ${bookingTicket(b, true)}
           <div class="info"><span class="ic" style="background:var(--mint)">${icon('clock')}</span><div><small>Check-in / out</small><b>${fmt(b.checkIn)} from ${esc(a.checkinTime)}</b><p>Check out ${fmt(b.checkOut)} by ${esc(a.checkoutTime)}</p></div></div>
-          <div class="info"><span class="ic" style="background:var(--pink)">${icon('chat')}</span><div class="grow"><small>Your host</small><b>${esc(a.hostName)}</b><p>${esc(a.hostPhone)}</p>
-            ${a.hostPhone ? `<a class="btn small" style="margin-top:10px" target="_blank" rel="noopener" href="https://wa.me/${esc(a.hostPhone.replace(/\D/g, ''))}?text=${encodeURIComponent(`Hi, this is ${b.fullName} — booking ${b.ref} at ${p.name}.`)}">${icon('chat', 16)} WhatsApp host</a>` : ''}</div></div>
+          <div class="info"><span class="ic" style="background:var(--pink)">${icon('chat')}</span><div class="grow"><small>Support · call or WhatsApp</small><b>${esc(a.hostPhone || supportPhone())}</b><p>Anything at all, day or night.</p>
+            <div class="row" style="margin-top:10px;flex-wrap:wrap"><a class="btn small" target="_blank" rel="noopener" href="https://wa.me/${esc((a.hostPhone || supportPhone()).replace(/\D/g, ''))}?text=${encodeURIComponent(`Hi, this is ${b.fullName} — booking ${b.ref} at ${p.name}.`)}">${icon('chat', 16)} WhatsApp</a>
+            <a class="btn small" href="tel:${esc((a.hostPhone || supportPhone()).replace(/[^\d+]/g, ''))}">${icon('phone', 16)} Call</a></div></div></div>
+          <div class="info"><span class="ic" style="background:#fde4df">${icon('nosmoke')}</span><div><small>House rules</small><p>${RULES.map(r => r[1]).join(' · ')}</p></div></div>
           <p class="mute" style="font-size:13.5px;font-weight:600">We’ve also emailed these details to <b>${esc(b.email)}</b>. Keep this page private — anyone with the link can see your door code.</p>
         </div>
       </div></div>`
@@ -540,12 +675,12 @@ const bookingTicket = (b, compact) => {
   const p = b.property
   const status = { paid: ['green', 'Confirmed'], awaiting_payment: ['gold', 'Awaiting payment'], expired: ['red', 'Hold expired'], cancelled: ['red', 'Cancelled'] }[b.status] || ['', b.status]
   return `<aside class="${compact ? '' : 'summary'}">
-    ${compact ? '' : `<div class="summary-art">${illustration(p.id, p.color)}</div>`}
+    ${compact ? '' : `<div class="summary-art">${art(p)}</div>`}
     <div class="ticket"><div class="t-side">Heritagia</div><div class="t-body">
       <div class="row" style="justify-content:space-between"><small class="mute" style="font-weight:800">${esc(p.area)}, ${esc(p.city)}</small><span class="chip ${status[0]}">${status[1]}</span></div>
       <h3 class="display" style="font-size:30px">${esc(p.name)}</h3>
       <div class="mini-rows"><div><span>Check-in</span><b>${fmtLong(b.checkIn)}</b></div><div><span>Check-out</span><b>${fmtLong(b.checkOut)}</b></div>
-        <div><span>Guests</span><b>${b.guests}</b></div><div><span>Nights</span><b>${b.nights}</b></div><div><span>Total</span><b>${tzs(b.amountTzs)}</b></div></div>
+        <div><span>Guests</span><b>${b.guests}</b></div><div><span>Nights</span><b>${b.nights}</b></div>${b.discountPct ? `<div><span>Long-stay discount</span><b>−${b.discountPct}%</b></div>` : ''}<div><span>Total</span><b>${tzs(b.amountTzs)}</b></div></div>
       <div class="barcode" style="margin-top:8px"></div>
     </div><div class="t-no">${esc(b.ref)}</div></div>
   </aside>`
@@ -593,4 +728,9 @@ function confetti() {
 }
 
 // ------------------------------------------------------------------ boot
-api('/api/config').then(c => { config = c }).catch(() => {}).finally(render)
+api('/api/config').then(c => { config = c }).catch(() => {}).finally(() => {
+  const wa = document.getElementById('support-fab'), ft = document.getElementById('support-footer')
+  if (wa) wa.href = waLink('Hi Heritagia, I need some help.')
+  if (ft) { ft.href = 'tel:' + supportPhone().replace(/[^\d+]/g, ''); ft.textContent = supportPhone() }
+  render()
+})

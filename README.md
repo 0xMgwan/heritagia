@@ -32,6 +32,21 @@ Set `REQUIRE_KYC_APPROVAL=true` to hold the access details back until you approv
 
 Collections go into the platform wallet with `endUser.reference = <booking ref>`. A booking counts as paid from `fiat_confirmed` onward (the same rule as Ubongo). A payment that arrives after the hold expired still confirms the booking.
 
+## Test with real money (TZS 1,000)
+
+There's a hidden **Heritagia Test Stay** priced at TZS 1,000 a night. It isn't listed on the site, so guests won't see it.
+Open `https://<your-domain>/#/stay/test`, book one night, and pay with your own phone. The real nTZS payment, the webhook,
+the access email and the admin dashboard all run exactly as for Kawe or Dodoma. Hide or show it in Admin → Stays
+(`Shown on site`), or set `Bookable` to 0 once you're done testing.
+
+## Pricing, photos and rules
+
+- **Long-stay discounts** live in `public/pricing.js` (3+ nights 5%, 7+ nights 10%, 14+ nights 15%; more than 29 nights → "WhatsApp for a monthly rate").
+  The server and the homepage calculator use the same file, so the price a guest sees is the price they pay.
+- **Photos** go in `public/img/<stay>/` and are listed in `server/db.js` (`photos`). Kawe has two; Dodoma falls back to its illustration until photos are added.
+- **House rules** (no smoking, no parties, registered guests only) must be ticked before paying and are repeated in the access email.
+- **Support number**: `SUPPORT_PHONE` (default +255 693 758 590) appears in the footer, the floating WhatsApp button, the stay page, the confirmation and the emails.
+
 ## Admin (`/admin`)
 - Revenue, paid bookings, nights sold, and IDs waiting for review.
 - Bookings: view ID and selfie, approve or reject KYC, resend access details, set a per-booking door code, cancel (which frees the dates).
