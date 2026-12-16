@@ -53,7 +53,7 @@ const win = (x, y, lit) => `<rect x="${x}" y="${y}" width="30" height="34" rx="5
 function kawe(bg) {
   let w = ''
   for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) w += win(232 + c * 48, 92 + r * 52, (r * 3 + c) % 4 === 1 || (r === 2 && c === 2))
-  return `<svg viewBox="0 0 600 360" role="img" aria-label="Illustration of Mama Samia Apartments in Kawe">
+  return `<svg viewBox="0 0 600 360" role="img" aria-label="Illustration of Samia Apartments in Kawe">
   <rect width="600" height="360" fill="${bg}"/>
   <circle cx="500" cy="80" r="44" fill="#fffdf8" ${K}/><path d="M500 18v-8M545 36l6-6M455 36l-6-6M562 80h8" ${K}/>
   <path d="M-10 270q40-14 80 0t80 0 80 0" fill="none" ${K}/>

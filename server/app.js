@@ -76,13 +76,15 @@ const newRef = () => {
   return 'HRT-' + Array.from(crypto.randomBytes(6), x => A[x % A.length]).join('')
 }
 
-/** Decode a client-resized JPEG/PNG/WebP data URL (max ~2 MB). */
-function decodeImage(dataUrl) {
-  const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''))
-  if (!m) throw new ApiError(400, 'Please attach a photo (JPG or PNG).')
+/** Decode a client-resized JPEG/PNG/WebP data URL, or (for the ID document only) a PDF; max 2 MB. */
+function decodeImage(dataUrl, { pdf = false } = {}) {
+  const m = /^data:(image\/(?:jpeg|png|webp)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''))
+  const isPdf = m?.[1] === 'application/pdf'
+  if (!m || (isPdf && !pdf)) throw new ApiError(400, pdf ? 'Please attach your ID as a photo (JPG or PNG) or a PDF.' : 'Please attach a photo (JPG or PNG).')
   const buf = Buffer.from(m[2], 'base64')
-  if (buf.length > 2 * 1024 * 1024) throw new ApiError(400, 'That photo is too large (max 2 MB).')
-  return { buf, type: `image/${m[1]}` }
+  if (buf.length > 2 * 1024 * 1024) throw new ApiError(400, isPdf ? 'That PDF is too large (max 2 MB).' : 'That photo is too large (max 2 MB).')
+  if (isPdf && buf.subarray(0, 5).toString('latin1') !== '%PDF-') throw new ApiError(400, 'That file isn’t a valid PDF.')
+  return { buf, type: m[1] }
 }
 
 // ---------------------------------------------------------------- routes
@@ -127,7 +129,7 @@ route('POST', '/api/bookings', async ({ body }) => {
   if (!isDate(dob) || nightsBetween(dob, todayEAT()) < 18 * 365.25) throw new ApiError(400, 'The lead guest must be 18 or older.')
   if (!k.consent) throw new ApiError(400, 'Please confirm the ID consent.')
   if (!body.rulesAccepted) throw new ApiError(400, 'Please agree to the house rules: no smoking and no parties.')
-  const idFront = decodeImage(k.idFront), selfie = decodeImage(k.selfie)
+  const idFront = decodeImage(k.idFront, { pdf: true }), selfie = decodeImage(k.selfie)
 
   const ref = newRef(), token = crypto.randomBytes(18).toString('base64url'), now = Date.now()
   let q = quote(p.price_tzs, nights), offerId = null
@@ -290,7 +292,7 @@ route('GET', '/api/admin/kyc/:ref/:which', admin(async ({ params, res }) => {
   const k = await one(sql`SELECT id_front, id_front_type, selfie, selfie_type FROM kyc WHERE booking_ref = ${params.ref}`)
   const img = k && (params.which === 'id' ? [k.id_front, k.id_front_type] : params.which === 'selfie' ? [k.selfie, k.selfie_type] : null)
   if (!img || !img[0]) throw new ApiError(404, 'Not found (ID photos are deleted 90 days after the stay)')
-  res.writeHead(200, { 'content-type': img[1], 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' })
+  res.writeHead(200, { 'content-type': img[1], 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', ...(img[1] === 'application/pdf' ? { 'content-disposition': `inline; filename="ID-${params.ref}.pdf"` } : {}) })
   res.end(img[0])
 }))
 

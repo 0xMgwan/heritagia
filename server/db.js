@@ -181,16 +181,16 @@ const SEED_SW = {
 const AMEN_COMMON = ['ac', 'heater', 'wifi', 'parking', 'security', 'hot_water']
 const SEED = [
   {
-    id: 'kawe', name: 'Mama Samia Apartments', area: 'Kawe', city: 'Dar es Salaam', sort: 1,
+    id: 'kawe', name: 'Samia Apartments', area: 'Kawe', city: 'Dar es Salaam', sort: 1,
     tagline: 'A calm one-bedroom minutes from the Kawe shoreline.',
     description: 'A bright, fully serviced one-bedroom apartment in Kawe. Cool off with air conditioning, take a hot shower, park inside the gated compound and stay connected on fast Wi-Fi. Ideal for business trips, couples and solo travellers.',
     bedrooms: 1, bathrooms: 1, max_guests: 2, price_tzs: 100000, price_usd: 40, color: '#f5b800',
     amenities: [...AMEN_COMMON, 'workspace', 'linen'],
-    address: 'Mama Samia Apartments, Kawe, Dar es Salaam', door_code: '482916', wifi_ssid: 'Heritagia-Kawe', wifi_password: 'karibu-kawe-2026',
+    address: 'Samia Apartments, Kawe, Dar es Salaam', door_code: '482916', wifi_ssid: 'Heritagia-Kawe', wifi_password: 'karibu-kawe-2026',
     checkin_notes: 'Show your booking reference to the guard at the gate. Your unit number is on the key box by the door; enter the door code and press the lock button.',
     host_name: 'Heritagia Support', host_phone: SUPPORT_PHONE,
     photos: [
-      { src: '/img/kawe/building.jpg', alt: 'Mama Samia Apartments in Kawe, with private parking out front' },
+      { src: '/img/kawe/building.jpg', alt: 'Samia Apartments in Kawe, with private parking out front' },
       { src: '/img/kawe/room.jpg', alt: 'The bedroom with a double bed, air conditioning and a kitchenette' },
     ],
   },
@@ -230,6 +230,8 @@ export function ready() {
     }
     await sql`UPDATE properties SET host_phone = ${SUPPORT_PHONE}, host_name = 'Heritagia Support' WHERE host_phone = '+255 700 000 000'`
     // Kawe's pin, set once; edit or clear it in /admin
+    // the Kawe building is called Samia Apartments (it was seeded as "Mama Samia Apartments")
+    await sql`UPDATE properties SET name = 'Samia Apartments', address = replace(address, 'Mama Samia Apartments', 'Samia Apartments') WHERE id = 'kawe' AND name = 'Mama Samia Apartments'`
     for (const [id, t] of Object.entries(SEED_SW))
       await sql`UPDATE properties SET tagline_sw = ${t.tagline_sw}, description_sw = ${t.description_sw}, checkin_notes_sw = ${t.checkin_notes_sw} WHERE id = ${id} AND tagline_sw IS NULL`
     await sql`UPDATE properties SET lat = ${KAWE_PIN.lat}, lng = ${KAWE_PIN.lng}, maps_url = ${KAWE_PIN.url} WHERE id = 'kawe' AND lat IS NULL`

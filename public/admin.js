@@ -81,7 +81,12 @@ function bookings() {
     const ref = el.dataset.kyc, imgs = el.querySelectorAll('img')
     ;['id', 'selfie'].forEach(async (w, i) => {
       const r = await fetch(`/api/admin/kyc/${ref}/${w}`, { headers: { 'x-admin-key': key } })
-      if (r.ok) { imgs[i].src = URL.createObjectURL(await r.blob()); imgs[i].onclick = () => lightbox(imgs[i].src) } else imgs[i].remove()
+      if (!r.ok) return imgs[i].remove()
+      const blob = await r.blob(), url = URL.createObjectURL(blob)
+      if (blob.type === 'application/pdf') { // ID sent as a PDF: a tile that opens it in a new tab
+        const a = Object.assign(document.createElement('a'), { href: url, target: '_blank', rel: 'noopener', className: 'pdf-link', textContent: 'ID PDF', title: 'Open the ID document' })
+        imgs[i].replaceWith(a)
+      } else { imgs[i].src = url; imgs[i].onclick = () => lightbox(url) }
     })
   })
   document.querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {

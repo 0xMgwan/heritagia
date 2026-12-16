@@ -616,7 +616,7 @@ async function bookPage(id, q) {
         <div class="full"><span class="label">${L('ID type', 'Aina ya kitambulisho')}</span><div class="seg" id="idtype">${idTypes().map(([v, l]) => `<button type="button" data-v="${v}" class="${k.idType === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
         <div><label class="label" for="idNumber">${k.idType === 'nida' ? L('NIDA number', 'Namba ya NIDA') : L('ID number', 'Namba ya kitambulisho')}</label><input class="field" id="idNumber" value="${esc(k.idNumber)}" placeholder="${k.idType === 'nida' ? '19900101-12345-00001-23' : L('e.g. AB1234567', 'mf. AB1234567')}" autocomplete="off"></div>
         <div><label class="label" for="dob">${L('Date of birth', 'Tarehe ya kuzaliwa')}</label><input class="field" id="dob" type="date" max="${addDays(config.today, -365 * 18)}" value="${esc(k.dateOfBirth)}"></div>
-        <div><span class="label">${L('Photo of your ID <small>(front)</small>', 'Picha ya kitambulisho <small>(mbele)</small>')}</span>${dropZone('idFront', k.idFront, 'id', L('Upload ID photo', 'Pakia picha ya kitambulisho'), L('All four corners visible, no glare', 'Pembe zote nne zionekane, bila mwako'))}</div>
+        <div><span class="label">${L('Your ID <small>(front · photo or PDF)</small>', 'Kitambulisho <small>(mbele · picha au PDF)</small>')}</span>${dropZone('idFront', k.idFront, 'id', L('Upload ID photo or PDF', 'Pakia picha au PDF ya kitambulisho'), L('Photo with all four corners visible, or a PDF scan', 'Picha yenye pembe zote nne, au PDF iliyoskaniwa'), '', true)}</div>
         <div><span class="label">${L('Selfie <small>(face clearly visible)</small>', 'Selfie <small>(uso uonekane wazi)</small>')}</span>${dropZone('selfie', k.selfie, 'camera', L('Take or upload a selfie', 'Piga au pakia selfie'), L('On phones this opens your camera', 'Kwenye simu hufungua kamera'), 'user')}</div>
         <label class="check full"><input type="checkbox" id="consent" ${k.consent ? 'checked' : ''}><span>${L('I confirm these documents are mine and consent to Heritagia storing them to verify my identity for this booking, as set out in the <a href="#/policies/privacy" target="_blank">privacy notice</a>.', 'Nathibitisha kuwa nyaraka hizi ni zangu na ninaridhia Heritagia kuzihifadhi ili kuhakiki utambulisho wangu kwa uhifadhi huu, kama ilivyoelezwa kwenye <a href="#/policies/privacy" target="_blank">taarifa ya faragha</a>.')}</span></label>
       </div>
@@ -678,7 +678,7 @@ async function bookPage(id, q) {
         input.onchange = async () => {
           const f = input.files[0]; if (!f) return
           keep()
-          try { k[name] = await resizeImage(f); draft.error = '' } catch (e) { draft.error = e.message }
+          try { k[name] = name === 'idFront' && isPdf(f) ? await readPdf(f) : await resizeImage(f); draft.error = '' } catch (e) { draft.error = e.message }
           draw()
         }
         zone.ondragover = e => { e.preventDefault(); zone.classList.add('over') }
@@ -727,9 +727,26 @@ async function bookPage(id, q) {
 
 const validPhone = raw => { const d = String(raw || '').replace(/\D/g, ''); const n = d.startsWith('255') ? d : d.startsWith('0') ? '255' + d.slice(1) : d.length === 9 ? '255' + d : d; return /^255[67]\d{8}$/.test(n) }
 
-const dropZone = (name, value, ic, title, hint, capture) => value
-  ? `<label class="drop has" data-zone="${name}"><img src="${value}" alt=""><span class="chip ink redo">${icon('camera', 14)} ${L('Replace', 'Badilisha')}</span><input type="file" accept="image/*" ${capture ? `capture="${capture}"` : ''}></label>`
-  : `<label class="drop" data-zone="${name}"><span class="ic">${icon(ic, 26)}</span><b>${title}</b><small>${hint}</small><input type="file" accept="image/*" ${capture ? `capture="${capture}"` : ''}></label>`
+const dropZone = (name, value, ic, title, hint, capture, pdf) => {
+  const input = `<input type="file" accept="${pdf ? 'image/*,application/pdf,.pdf' : 'image/*'}" ${capture ? `capture="${capture}"` : ''}>`
+  if (!value) return `<label class="drop" data-zone="${name}"><span class="ic">${icon(ic, 26)}</span><b>${title}</b><small>${hint}</small>${input}</label>`
+  const preview = value.startsWith('data:application/pdf')
+    ? `<span class="pdf-tile"><b>PDF</b><small>${esc(value.fileName || L('ID document', 'Hati ya kitambulisho'))}</small></span>`
+    : `<img src="${value}" alt="">`
+  return `<label class="drop has" data-zone="${name}">${preview}<span class="chip ink redo">${icon('camera', 14)} ${L('Replace', 'Badilisha')}</span>${input}</label>`
+}
+
+/** An ID scan as a PDF: kept as-is (max 2 MB). */
+function readPdf(file) {
+  return new Promise((resolve, reject) => {
+    if (file.size > 2 * 1024 * 1024) return reject(new Error(L('That PDF is too large (max 2 MB). Try a photo of your ID instead.', 'PDF hiyo ni kubwa mno (isizidi MB 2). Jaribu picha ya kitambulisho badala yake.')))
+    const r = new FileReader()
+    r.onload = () => resolve(Object.assign(new String(String(r.result).replace(/^data:[^;]*;/, 'data:application/pdf;')), { fileName: file.name }))
+    r.onerror = () => reject(new Error(L('We couldn’t read that PDF. Please try again.', 'Hatukuweza kusoma PDF hiyo. Tafadhali jaribu tena.')))
+    r.readAsDataURL(file)
+  })
+}
+const isPdf = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name)
 
 function resizeImage(file, max = 1400) {
   return new Promise((resolve, reject) => {

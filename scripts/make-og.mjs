@@ -12,7 +12,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PUBLIC = path.join(ROOT, 'public'), OUT = path.join(PUBLIC, 'og')
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
-const KAWE = { id: 'kawe', area: 'Kawe', city: 'Dar es Salaam', where: 'Kawe, Dar es Salaam', name: 'Mama Samia Apartments', price: '100,000', beds: 1, color: '#f5b800',
+const KAWE = { id: 'kawe', area: 'Kawe', city: 'Dar es Salaam', where: 'Kawe, Dar es Salaam', name: 'Samia Apartments', price: '100,000', beds: 1, color: '#f5b800',
   photo: '/img/kawe/building.jpg', photo2: '/img/kawe/room.jpg', facts: ['1 bedroom', 'AC + heater', 'Wi-Fi', 'Parking'] }
 const DODOMA = { id: 'dodoma', area: 'Dodoma', city: 'Dodoma', where: 'Dodoma, Tanzania', name: 'Heritagia Dodoma', price: '250,000', beds: 3, color: '#7ed6a8',
   facts: ['3 bedrooms', 'Sleeps 6', 'Kitchen', 'AC + heater'] }
