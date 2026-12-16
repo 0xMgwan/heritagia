@@ -1,6 +1,6 @@
 // Guest messages. Sends email through Resend (https://resend.com) when RESEND_API_KEY + EMAIL_FROM are set;
 // otherwise every message is kept in the outbox table (visible in /admin) so nothing is lost in dev.
-import { db } from './db.js'
+import { sql } from './db.js'
 
 const RESEND_KEY = process.env.RESEND_API_KEY || ''
 const FROM = process.env.EMAIL_FROM || ''
@@ -13,8 +13,8 @@ export function accessReleased(b, kycStatus) {
   return REQUIRE_KYC_APPROVAL ? kycStatus === 'approved' : kycStatus !== 'rejected'
 }
 
-export function accessFor(b) {
-  const p = db.prepare('SELECT * FROM properties WHERE id = ?').get(b.property_id)
+export async function accessFor(b) {
+  const [p] = await sql`SELECT * FROM properties WHERE id = ${b.property_id}`
   return {
     address: p.address, mapsUrl: p.maps_url, doorCode: b.door_code || p.door_code,
     wifiSsid: p.wifi_ssid, wifiPassword: p.wifi_password,
@@ -35,27 +35,27 @@ async function send(ref, to, subject, text, html) {
         method: 'POST',
         headers: { authorization: `Bearer ${RESEND_KEY}`, 'content-type': 'application/json' },
         body: JSON.stringify({ from: FROM, to: [to], subject, text, html }),
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(8_000),
       })
       if (r.ok) status = 'sent'
       else { status = 'failed'; error = `HTTP ${r.status} ${await r.text().catch(() => '')}`.slice(0, 500) }
     } catch (e) { status = 'failed'; error = String(e.message).slice(0, 500) }
   }
-  db.prepare('INSERT INTO outbox (booking_ref, channel, recipient, subject, body, status, error, created_at) VALUES (?,?,?,?,?,?,?,?)')
-    .run(ref, 'email', to, subject, text, status, error, Date.now())
+  await sql`INSERT INTO outbox (booking_ref, channel, recipient, subject, body, status, error, created_at)
+    VALUES (${ref}, 'email', ${to}, ${subject}, ${text}, ${status}, ${error}, ${Date.now()})`
   if (status !== 'sent') console.log(`[email:${status}] to=${to} subject="${subject}"${error ? ' error=' + error : ''}`)
 }
 
-function load(ref) {
-  const b = db.prepare('SELECT * FROM bookings WHERE ref = ?').get(ref)
-  const p = db.prepare('SELECT name, area, city FROM properties WHERE id = ?').get(b.property_id)
-  const k = db.prepare('SELECT status FROM kyc WHERE booking_ref = ?').get(ref)
+async function load(ref) {
+  const [b] = await sql`SELECT * FROM bookings WHERE ref = ${ref}`
+  const [p] = await sql`SELECT name, area, city FROM properties WHERE id = ${b.property_id}`
+  const [k] = await sql`SELECT status FROM kyc WHERE booking_ref = ${ref}`
   return { b, p, kyc: k?.status ?? 'pending', link: `${SITE}/#/booking/${b.ref}?t=${b.token}` }
 }
 
 export async function sendAccessDetails(ref) {
-  const { b, p, link } = load(ref)
-  const a = accessFor(b)
+  const { b, p, link } = await load(ref)
+  const a = await accessFor(b)
   const rows = [
     ['Stay', `${p.name}, ${p.area}`], ['Check-in', `${fmtDate(b.check_in)} from ${a.checkinTime}`], ['Check-out', `${fmtDate(b.check_out)} by ${a.checkoutTime}`],
     ['Address', a.address], ['Door code', a.doorCode], ['Wi-Fi network', a.wifiSsid], ['Wi-Fi password', a.wifiPassword], ['Host', `${a.hostName} ${a.hostPhone}`],
@@ -72,14 +72,14 @@ export async function sendAccessDetails(ref) {
 }
 
 async function sendPaidAwaitingReview(ref) {
-  const { b, p, link } = load(ref)
+  const { b, p, link } = await load(ref)
   const text = `Hi ${b.full_name},\n\nWe've received your payment of ${tzs(b.amount_tzs)} for ${p.name} (${fmtDate(b.check_in)} – ${fmtDate(b.check_out)}). ` +
     `We're verifying your ID now; your door code and Wi-Fi details will follow as soon as that's done.\n\nBooking: ${link}\n\nHeritagia`
   await send(ref, b.email, `Payment received — ${b.ref}`, text, null)
 }
 
 export async function onBookingPaid(ref) {
-  const { b, kyc } = load(ref)
+  const { b, kyc } = await load(ref)
   if (accessReleased(b, kyc)) await sendAccessDetails(ref)
   else await sendPaidAwaitingReview(ref)
 }

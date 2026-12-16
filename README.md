@@ -5,17 +5,20 @@ Short-stay rentals in Kawe (Dar es Salaam) and Dodoma. Guests pick dates, enter 
 The visual language follows Ubongo / Bongo Life: paper & ink, hard shadows, condensed caps, tickets and stamps, custom icons, no emoji.
 
 ## Run locally
-Needs **Node 22.13+** (uses the built-in `node:sqlite`). There are **no dependencies**, so there's nothing to `npm install`.
+Needs **Node 20+**.
 ```bash
+npm install
 cp .env.example .env   # optional
 npm run dev            # http://localhost:8080 · admin: /admin (key: dev-admin)
 ```
+No database setup is needed: `npm run dev` starts PGlite (Postgres in WASM) with data in `./data/pg`. Set `DATABASE_URL` to use a real Postgres or Neon instead.
+
 With no nTZS key, payments run in **demo mode** and confirm themselves after about 7 seconds. Emails go to the admin **Emails** tab until you set up Resend.
 
 ## How a booking flows
 1. **Stay page**: a live calendar where booked nights are struck through. The guest picks dates and number of guests.
 2. **Details**: name, email, mobile money number and nationality.
-3. **KYC**: ID type (NIDA, passport, licence or voter ID), ID number, date of birth (18+), an ID photo and a selfie. Photos are resized in the browser and stored in `data/kyc/`, never publicly served.
+3. **KYC**: ID type (NIDA, passport, licence or voter ID), ID number, date of birth (18+), an ID photo and a selfie. Photos are resized in the browser and stored in Postgres; only `/admin` can view them.
 4. **Review & pay**: the booking is created and the dates are **held for 30 minutes**. Then `POST /api/v1/deposits` sends a USSD push to the guest's phone.
 5. **Confirmation**: the booking page polls every 3 seconds, and the signed `deposit.completed` webhook is the fast path. Once paid, the page shows the door code, Wi-Fi and directions, and the same details are emailed.
 
@@ -35,16 +38,22 @@ Collections go into the platform wallet with `endUser.reference = <booking ref>`
 - Stays & access: prices, descriptions, and the private details (address, door code, Wi-Fi, check-in notes, host phone).
 - Emails: everything sent or logged.
 
-## Deploy
-SQLite is a file, so the app needs a **persistent disk**: Railway, Render or Fly.io with a volume, or any VPS. Serverless hosts like Vercel are not suitable.
-```bash
-NODE_ENV=production ADMIN_KEY=... SITE_URL=https://heritagia.co.tz DATA_DIR=/data npm start
-```
-Back up `DATA_DIR`, which holds both the database and the KYC photos.
+## Deploy on Vercel
+1. Import `0xMgwan/heritagia` in Vercel. `vercel.json` handles the rest: static site from `public/`, the API as one Function (`api/index.js`), and a daily cron.
+2. **Storage → Create → Neon Postgres** and connect it to the project (this sets `DATABASE_URL`). Tables and the two stays are created on the first request.
+3. Add the environment variables from `.env.example`: `ADMIN_KEY`, `SITE_URL`, `CRON_SECRET`, `NTZS_API_KEY`, `NTZS_WEBHOOK_SECRET`, and optionally `RESEND_API_KEY`, `EMAIL_FROM`, `REQUIRE_KYC_APPROVAL`.
+4. In the nTZS dashboard set the webhook to `https://<domain>/api/webhooks/ntzs`.
+
+Without `NTZS_API_KEY`, payments are **off** in production (set `ALLOW_DEMO_PAYMENTS=true` to try the flow with demo payments).
+
+It also runs on any Node host: `npm start` serves the site and the API from `server/local.js`.
 
 ## Files
-- `server/index.js`: HTTP server, API routes, static files
-- `server/db.js`: schema and seed data
+- `server/app.js`: API routes (one request handler, used by Vercel and locally)
+- `server/local.js`: local / self-hosted server (static files + API)
+- `api/index.js`: Vercel Function entry
+- `server/db.js`: Postgres connection, schema and seed data
+- `scripts/dev.mjs`, `scripts/dev-db.mjs`: local dev with PGlite
 - `server/payments.js`: nTZS and demo payments, webhook verification
 - `server/notify.js`: emails (Resend) and access-detail release rules
 - `public/`: the site (`app.js`, `art.js` for illustrations and icons, `styles.css`) and the admin pages (`admin.html`, `admin.js`)

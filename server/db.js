@@ -1,16 +1,21 @@
-// SQLite via Node's built-in node:sqlite (Node >= 22.13). One file: data/heritagia.db
-import { DatabaseSync } from 'node:sqlite'
-import fs from 'node:fs'
-import path from 'node:path'
+// Postgres: Neon on Vercel (DATABASE_URL), PGlite over a local socket in dev (see scripts/dev.mjs).
+// KYC photos are stored in the database too (bytea), so nothing is written to disk.
+import postgres from 'postgres'
 
-export const DATA_DIR = path.resolve(process.env.DATA_DIR || 'data')
-export const KYC_DIR = path.join(DATA_DIR, 'kyc')
-fs.mkdirSync(KYC_DIR, { recursive: true })
+const url = process.env.DATABASE_URL || process.env.POSTGRES_URL
+if (!url) throw new Error('DATABASE_URL is not set')
+const local = /localhost|127\.0\.0\.1/.test(url)
 
-export const db = new DatabaseSync(path.join(DATA_DIR, 'heritagia.db'))
-db.exec(`PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;`)
+export const sql = postgres(url, {
+  max: local ? 1 : process.env.VERCEL ? 3 : 5, // PGlite serves one connection at a time
+  idle_timeout: 20,
+  prepare: false, // works through Neon's pgbouncer pooler
+  ssl: local ? false : 'require',
+  types: { bigint: { to: 20, from: [20], parse: x => Number(x), serialize: x => String(x) } }, // ms timestamps -> number
+  onnotice: () => {},
+})
 
-db.exec(`
+const SCHEMA = `
 CREATE TABLE IF NOT EXISTS properties (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -18,15 +23,15 @@ CREATE TABLE IF NOT EXISTS properties (
   city TEXT NOT NULL,
   tagline TEXT NOT NULL,
   description TEXT NOT NULL,
-  bedrooms INTEGER NOT NULL,
-  bathrooms INTEGER NOT NULL,
-  max_guests INTEGER NOT NULL,
-  price_tzs INTEGER NOT NULL,
-  price_usd INTEGER NOT NULL,
-  amenities TEXT NOT NULL,          -- JSON array of amenity keys
-  color TEXT NOT NULL,              -- card colour
-  sort INTEGER NOT NULL DEFAULT 0,
-  active INTEGER NOT NULL DEFAULT 1,
+  bedrooms INT NOT NULL,
+  bathrooms INT NOT NULL,
+  max_guests INT NOT NULL,
+  price_tzs BIGINT NOT NULL,
+  price_usd INT NOT NULL,
+  amenities JSONB NOT NULL,
+  color TEXT NOT NULL,
+  sort INT NOT NULL DEFAULT 0,
+  active INT NOT NULL DEFAULT 1,
   -- private: only released to guests after payment
   address TEXT NOT NULL DEFAULT '',
   maps_url TEXT NOT NULL DEFAULT '',
@@ -41,67 +46,69 @@ CREATE TABLE IF NOT EXISTS properties (
 );
 
 CREATE TABLE IF NOT EXISTS bookings (
-  ref TEXT PRIMARY KEY,             -- HRT-XXXXXX, shown to the guest
-  token TEXT NOT NULL,              -- secret; required to view the booking
+  ref TEXT PRIMARY KEY,
+  token TEXT NOT NULL,
   property_id TEXT NOT NULL REFERENCES properties(id),
   check_in TEXT NOT NULL,           -- YYYY-MM-DD
   check_out TEXT NOT NULL,
-  nights INTEGER NOT NULL,
-  guests INTEGER NOT NULL,
-  amount_tzs INTEGER NOT NULL,
+  nights INT NOT NULL,
+  guests INT NOT NULL,
+  amount_tzs BIGINT NOT NULL,
   full_name TEXT NOT NULL,
   email TEXT NOT NULL,
   phone TEXT NOT NULL,
   nationality TEXT NOT NULL,
   arrival_note TEXT NOT NULL DEFAULT '',
-  -- awaiting_payment -> paid | expired | cancelled
-  status TEXT NOT NULL DEFAULT 'awaiting_payment',
-  hold_until INTEGER NOT NULL,      -- dates are held until this time (ms) while unpaid
-  door_code TEXT,                   -- per-booking override of the property code
-  created_at INTEGER NOT NULL,
-  paid_at INTEGER
+  status TEXT NOT NULL DEFAULT 'awaiting_payment',   -- awaiting_payment | paid | expired | cancelled
+  hold_until BIGINT NOT NULL,
+  door_code TEXT,
+  created_at BIGINT NOT NULL,
+  paid_at BIGINT
 );
 CREATE INDEX IF NOT EXISTS bookings_prop_dates ON bookings(property_id, check_in, check_out);
 
 CREATE TABLE IF NOT EXISTS kyc (
   booking_ref TEXT PRIMARY KEY REFERENCES bookings(ref) ON DELETE CASCADE,
-  id_type TEXT NOT NULL,            -- nida | passport | driving_licence | voter_id
+  id_type TEXT NOT NULL,
   id_number TEXT NOT NULL,
   date_of_birth TEXT NOT NULL,
-  id_front TEXT NOT NULL,           -- file name in data/kyc
-  selfie TEXT NOT NULL,
+  id_front BYTEA NOT NULL,
+  id_front_type TEXT NOT NULL,
+  selfie BYTEA NOT NULL,
+  selfie_type TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending',   -- pending | approved | rejected
-  reviewed_at INTEGER,
-  created_at INTEGER NOT NULL
+  reviewed_at BIGINT,
+  created_at BIGINT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS payments (
   id TEXT PRIMARY KEY,
   booking_ref TEXT NOT NULL REFERENCES bookings(ref),
-  provider TEXT NOT NULL,           -- ntzs | demo
-  provider_ref TEXT NOT NULL,       -- nTZS deposit id
-  amount_tzs INTEGER NOT NULL,
+  provider TEXT NOT NULL,
+  provider_ref TEXT NOT NULL,
+  amount_tzs BIGINT NOT NULL,
   phone TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending',  -- pending | paid | failed
+  status TEXT NOT NULL DEFAULT 'pending',   -- pending | paid | failed
   provider_status TEXT,
   instructions TEXT,
-  created_at INTEGER NOT NULL,
-  paid_at INTEGER
+  created_at BIGINT NOT NULL,
+  paid_at BIGINT
 );
 CREATE INDEX IF NOT EXISTS payments_ref ON payments(provider, provider_ref);
+CREATE INDEX IF NOT EXISTS payments_booking ON payments(booking_ref);
 
 CREATE TABLE IF NOT EXISTS outbox (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   booking_ref TEXT,
-  channel TEXT NOT NULL,            -- email
+  channel TEXT NOT NULL,
   recipient TEXT NOT NULL,
   subject TEXT NOT NULL,
   body TEXT NOT NULL,
   status TEXT NOT NULL,             -- sent | logged | failed
   error TEXT,
-  created_at INTEGER NOT NULL
+  created_at BIGINT NOT NULL
 );
-`)
+`
 
 const AMEN_COMMON = ['ac', 'heater', 'wifi', 'parking', 'security', 'hot_water']
 const SEED = [
@@ -127,17 +134,13 @@ const SEED = [
   },
 ]
 
-const count = db.prepare('SELECT COUNT(*) n FROM properties').get().n
-if (!count) {
-  const ins = db.prepare(`INSERT INTO properties (id, name, area, city, tagline, description, bedrooms, bathrooms, max_guests, price_tzs, price_usd, amenities, color, sort,
-    address, door_code, wifi_ssid, wifi_password, checkin_notes, host_name, host_phone)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-  for (const p of SEED) ins.run(p.id, p.name, p.area, p.city, p.tagline, p.description, p.bedrooms, p.bathrooms, p.max_guests, p.price_tzs, p.price_usd,
-    JSON.stringify(p.amenities), p.color, p.sort, p.address, p.door_code, p.wifi_ssid, p.wifi_password, p.checkin_notes, p.host_name, p.host_phone)
-}
-
-/** Run fn inside a transaction (node:sqlite is synchronous, so this is atomic per process). */
-export function tx(fn) {
-  db.exec('BEGIN IMMEDIATE')
-  try { const r = fn(); db.exec('COMMIT'); return r } catch (e) { db.exec('ROLLBACK'); throw e }
+let readyP = null
+/** Create tables and seed the stays once per process (cold start). */
+export function ready() {
+  return readyP ||= (async () => {
+    await sql.unsafe(SCHEMA)
+    for (const p of SEED) {
+      await sql`INSERT INTO properties ${sql({ ...p, amenities: sql.json(p.amenities) })} ON CONFLICT (id) DO NOTHING`
+    }
+  })().catch(e => { readyP = null; throw e })
 }

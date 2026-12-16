@@ -1,0 +1,302 @@
+// Heritagia API: one Node request handler for /api/*. Vercel runs it as a Function (api/index.js);
+// server/local.js wraps it with a static file server for local dev and self-hosting.
+import crypto from 'node:crypto'
+import { sql, ready } from './db.js'
+import { ApiError, startPayment, refreshBookingPayments, refreshAllPending, verifyNtzsWebhook, onNtzsWebhook, paymentsInfo, normalizePhone, advanceTestMode } from './payments.js'
+import { accessReleased, accessFor, sendAccessDetails, REQUIRE_KYC_APPROVAL } from './notify.js'
+
+const PROD = process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production'
+const ADMIN_KEY = process.env.ADMIN_KEY || (PROD ? '' : 'dev-admin')
+const CRON_SECRET = process.env.CRON_SECRET || ''
+const HOLD_MS = 30 * 60_000
+const MAX_NIGHTS = 60
+
+// ---------------------------------------------------------------- helpers
+const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s + 'T00:00:00Z'))
+const nightsBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400_000)
+/** Today in East Africa Time (UTC+3), as YYYY-MM-DD. */
+const todayEAT = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10)
+const str = (v, max = 200) => String(v ?? '').trim().slice(0, max)
+const one = async q => (await q)[0]
+
+const expireHolds = () => sql`UPDATE bookings SET status = 'expired' WHERE status = 'awaiting_payment' AND hold_until < ${Date.now()}
+  AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.booking_ref = bookings.ref AND p.status = 'pending')`
+
+/** Bookings that block dates: paid, or unpaid but still inside their hold window. */
+const blockingRanges = (propertyId, exceptRef = '') => sql`SELECT check_in, check_out FROM bookings WHERE property_id = ${propertyId} AND ref != ${exceptRef}
+  AND (status = 'paid' OR (status = 'awaiting_payment' AND hold_until > ${Date.now()})) AND check_out >= ${todayEAT()} ORDER BY check_in`
+
+const AMENITY_LABELS = {
+  ac: 'Air conditioning', heater: 'Heater', wifi: 'Fast Wi-Fi', parking: 'Private parking', security: '24/7 security', hot_water: 'Hot water',
+  workspace: 'Work desk', linen: 'Fresh linen & towels', kitchen: 'Full kitchen', sitting_room: 'Sitting room', tv: 'Smart TV',
+}
+const publicProperty = p => ({
+  id: p.id, name: p.name, area: p.area, city: p.city, tagline: p.tagline, description: p.description,
+  bedrooms: p.bedrooms, bathrooms: p.bathrooms, maxGuests: p.max_guests, priceTzs: p.price_tzs, priceUsd: p.price_usd,
+  color: p.color, checkinTime: p.checkin_time, checkoutTime: p.checkout_time,
+  amenities: p.amenities.map(k => ({ key: k, label: AMENITY_LABELS[k] || k })),
+})
+
+async function bookingView(ref) {
+  const b = await one(sql`SELECT * FROM bookings WHERE ref = ${ref}`)
+  const p = await one(sql`SELECT * FROM properties WHERE id = ${b.property_id}`)
+  const k = await one(sql`SELECT status FROM kyc WHERE booking_ref = ${b.ref}`)
+  const pay = await one(sql`SELECT status, instructions, provider, phone, created_at FROM payments WHERE booking_ref = ${b.ref} ORDER BY created_at DESC LIMIT 1`)
+  const kycStatus = k?.status ?? 'missing'
+  return {
+    ref: b.ref, status: b.status, property: publicProperty(p),
+    checkIn: b.check_in, checkOut: b.check_out, nights: b.nights, guests: b.guests, amountTzs: b.amount_tzs,
+    fullName: b.full_name, email: b.email, phone: b.phone, holdUntil: b.hold_until, paidAt: b.paid_at,
+    kycStatus, requireKycApproval: REQUIRE_KYC_APPROVAL,
+    payment: pay ? { status: pay.status, instructions: pay.instructions, provider: pay.provider, phone: pay.phone, createdAt: pay.created_at } : null,
+    access: accessReleased(b, kycStatus) ? await accessFor(b) : null,
+  }
+}
+
+const safeEqual = (a, b) => { a = String(a ?? ''); b = String(b ?? ''); return a.length === b.length && a.length > 0 && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b)) }
+
+async function loadBooking(ref, token) {
+  const b = await one(sql`SELECT * FROM bookings WHERE ref = ${str(ref, 20).toUpperCase()}`)
+  if (!b || !safeEqual(b.token, token)) throw new ApiError(404, 'Booking not found.')
+  return b
+}
+
+const newRef = () => {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  return 'HRT-' + Array.from(crypto.randomBytes(6), x => A[x % A.length]).join('')
+}
+
+/** Decode a client-resized JPEG/PNG/WebP data URL (max ~2 MB). */
+function decodeImage(dataUrl) {
+  const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''))
+  if (!m) throw new ApiError(400, 'Please attach a photo (JPG or PNG).')
+  const buf = Buffer.from(m[2], 'base64')
+  if (buf.length > 2 * 1024 * 1024) throw new ApiError(400, 'That photo is too large (max 2 MB).')
+  return { buf, type: `image/${m[1]}` }
+}
+
+// ---------------------------------------------------------------- routes
+const routes = []
+const route = (method, pattern, handler) => routes.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), handler })
+
+route('GET', '/api/config', () => ({ payments: paymentsInfo(), requireKycApproval: REQUIRE_KYC_APPROVAL, today: todayEAT() }))
+
+route('GET', '/api/properties', async () =>
+  (await sql`SELECT * FROM properties WHERE active = 1 ORDER BY sort`).map(publicProperty))
+
+route('GET', '/api/properties/:id', async ({ params }) => {
+  const p = await one(sql`SELECT * FROM properties WHERE id = ${params.id} AND active = 1`)
+  if (!p) throw new ApiError(404, 'Stay not found.')
+  await expireHolds()
+  return { ...publicProperty(p), booked: (await blockingRanges(p.id)).map(r => ({ from: r.check_in, to: r.check_out })) }
+})
+
+route('POST', '/api/bookings', async ({ body }) => {
+  await expireHolds()
+  const p = await one(sql`SELECT * FROM properties WHERE id = ${str(body.propertyId, 40)} AND active = 1`)
+  if (!p) throw new ApiError(400, 'Choose a stay.')
+  const { checkIn, checkOut } = body
+  if (!isDate(checkIn) || !isDate(checkOut)) throw new ApiError(400, 'Choose your check-in and check-out dates.')
+  if (checkIn < todayEAT()) throw new ApiError(400, 'Check-in cannot be in the past.')
+  const nights = nightsBetween(checkIn, checkOut)
+  if (nights < 1) throw new ApiError(400, 'Check-out must be after check-in.')
+  if (nights > MAX_NIGHTS) throw new ApiError(400, `Online bookings are up to ${MAX_NIGHTS} nights. Contact us for longer stays.`)
+  const guests = Math.trunc(Number(body.guests))
+  if (!(guests >= 1 && guests <= p.max_guests)) throw new ApiError(400, `This stay sleeps up to ${p.max_guests}.`)
+
+  const fullName = str(body.fullName, 120), email = str(body.email, 160).toLowerCase(), nationality = str(body.nationality, 60)
+  if (fullName.length < 3) throw new ApiError(400, 'Enter your full name as it appears on your ID.')
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new ApiError(400, 'Enter a valid email address — your access details are sent there.')
+  const phone = normalizePhone(body.phone)
+  if (!nationality) throw new ApiError(400, 'Select your nationality.')
+
+  const k = body.kyc || {}
+  const idType = str(k.idType, 30), idNumber = str(k.idNumber, 40).toUpperCase(), dob = k.dateOfBirth
+  if (!['nida', 'passport', 'driving_licence', 'voter_id'].includes(idType)) throw new ApiError(400, 'Select an ID type.')
+  if (idNumber.length < 5) throw new ApiError(400, 'Enter your ID number.')
+  if (!isDate(dob) || nightsBetween(dob, todayEAT()) < 18 * 365.25) throw new ApiError(400, 'The lead guest must be 18 or older.')
+  if (!k.consent) throw new ApiError(400, 'Please confirm the ID consent.')
+  const idFront = decodeImage(k.idFront), selfie = decodeImage(k.selfie)
+
+  const ref = newRef(), token = crypto.randomBytes(18).toString('base64url'), now = Date.now()
+  await sql.begin(async tx => {
+    // one booking at a time per stay, so two guests can't take the same nights
+    await tx`SELECT pg_advisory_xact_lock(hashtext(${p.id}))`
+    const [clash] = await tx`SELECT 1 FROM bookings WHERE property_id = ${p.id} AND check_in < ${checkOut} AND check_out > ${checkIn}
+      AND (status = 'paid' OR (status = 'awaiting_payment' AND hold_until > ${now})) LIMIT 1`
+    if (clash) throw new ApiError(409, 'Sorry — those dates were just taken. Please pick different dates.', 'dates_taken')
+    await tx`INSERT INTO bookings (ref, token, property_id, check_in, check_out, nights, guests, amount_tzs, full_name, email, phone, nationality, arrival_note, status, hold_until, created_at)
+      VALUES (${ref}, ${token}, ${p.id}, ${checkIn}, ${checkOut}, ${nights}, ${guests}, ${nights * p.price_tzs}, ${fullName}, ${email}, ${phone}, ${nationality},
+        ${str(body.arrivalNote, 500)}, 'awaiting_payment', ${now + HOLD_MS}, ${now})`
+    await tx`INSERT INTO kyc (booking_ref, id_type, id_number, date_of_birth, id_front, id_front_type, selfie, selfie_type, created_at)
+      VALUES (${ref}, ${idType}, ${idNumber}, ${dob}, ${idFront.buf}, ${idFront.type}, ${selfie.buf}, ${selfie.type}, ${now})`
+  })
+  return { ref, token, booking: await bookingView(ref) }
+})
+
+route('GET', '/api/bookings/:ref', async ({ params, query }) => {
+  const b = await loadBooking(params.ref, query.get('t'))
+  if (b.status !== 'paid') await refreshBookingPayments(b.ref)
+  await expireHolds()
+  return bookingView(b.ref)
+})
+
+route('POST', '/api/bookings/:ref/pay', async ({ params, body }) => {
+  await expireHolds()
+  const b = await loadBooking(params.ref, body.token)
+  if (b.status === 'paid') throw new ApiError(400, 'This booking is already paid.')
+  if (b.status === 'cancelled') throw new ApiError(400, 'This booking was cancelled.')
+  if (b.status === 'expired') {
+    // dates may still be free: re-hold them if so
+    await sql.begin(async tx => {
+      await tx`SELECT pg_advisory_xact_lock(hashtext(${b.property_id}))`
+      const [clash] = await tx`SELECT 1 FROM bookings WHERE property_id = ${b.property_id} AND ref != ${b.ref} AND check_in < ${b.check_out} AND check_out > ${b.check_in}
+        AND (status = 'paid' OR (status = 'awaiting_payment' AND hold_until > ${Date.now()})) LIMIT 1`
+      if (clash) throw new ApiError(409, 'Your hold expired and those dates were taken. Please start a new booking.', 'dates_taken')
+      await tx`UPDATE bookings SET status = 'awaiting_payment', hold_until = ${Date.now() + HOLD_MS} WHERE ref = ${b.ref}`
+    })
+  }
+  await startPayment(await one(sql`SELECT * FROM bookings WHERE ref = ${b.ref}`), body.phone || b.phone)
+  return bookingView(b.ref)
+})
+
+route('POST', '/api/bookings/find', async ({ body }) => {
+  const b = await one(sql`SELECT ref, token FROM bookings WHERE ref = ${str(body.ref, 20).toUpperCase()} AND lower(email) = ${str(body.email, 160).toLowerCase()}`)
+  if (!b) throw new ApiError(404, 'No booking matches that reference and email.')
+  return { ref: b.ref, token: b.token }
+})
+
+// Vercel Cron (see vercel.json) — also safe to call by hand with the secret.
+route('GET', '/api/cron/sweep', async ({ req }) => {
+  if (!CRON_SECRET || !safeEqual(req.headers.authorization, `Bearer ${CRON_SECRET}`)) throw new ApiError(401, 'Unauthorized')
+  await refreshAllPending(); await expireHolds()
+  return { ok: true }
+})
+
+// ---- admin (header x-admin-key)
+const admin = h => ctx => {
+  if (!ADMIN_KEY || !safeEqual(ctx.req.headers['x-admin-key'], ADMIN_KEY)) throw new ApiError(401, 'Wrong admin key.')
+  return h(ctx)
+}
+
+route('GET', '/api/admin/overview', admin(async () => {
+  await expireHolds()
+  const bookings = (await sql`SELECT b.*, p.name property_name, k.status kyc_status, k.id_type, k.id_number, k.date_of_birth,
+      (SELECT status FROM payments WHERE booking_ref = b.ref ORDER BY created_at DESC LIMIT 1) pay_status,
+      (SELECT provider_status FROM payments WHERE booking_ref = b.ref ORDER BY created_at DESC LIMIT 1) pay_raw
+    FROM bookings b JOIN properties p ON p.id = b.property_id LEFT JOIN kyc k ON k.booking_ref = b.ref
+    ORDER BY b.created_at DESC LIMIT 300`).map(({ token, ...r }) => r)
+  const stats = await one(sql`SELECT COUNT(*) FILTER (WHERE status='paid')::int paid, COALESCE(SUM(amount_tzs) FILTER (WHERE status='paid'),0)::bigint revenue,
+    COUNT(*) FILTER (WHERE status='awaiting_payment')::int awaiting, COALESCE(SUM(nights) FILTER (WHERE status='paid'),0)::int nights FROM bookings`)
+  const pk = await one(sql`SELECT COUNT(*)::int n FROM kyc k JOIN bookings b ON b.ref = k.booking_ref WHERE k.status = 'pending' AND b.status = 'paid'`)
+  return {
+    stats: { ...stats, pendingKyc: pk.n }, bookings,
+    properties: await sql`SELECT * FROM properties ORDER BY sort`,
+    outbox: await sql`SELECT * FROM outbox ORDER BY id DESC LIMIT 50`,
+    payments: paymentsInfo(), requireKycApproval: REQUIRE_KYC_APPROVAL,
+  }
+}))
+
+route('GET', '/api/admin/kyc/:ref/:which', admin(async ({ params, res }) => {
+  const k = await one(sql`SELECT id_front, id_front_type, selfie, selfie_type FROM kyc WHERE booking_ref = ${params.ref}`)
+  const img = k && (params.which === 'id' ? [k.id_front, k.id_front_type] : params.which === 'selfie' ? [k.selfie, k.selfie_type] : null)
+  if (!img) throw new ApiError(404, 'Not found')
+  res.writeHead(200, { 'content-type': img[1], 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' })
+  res.end(img[0])
+}))
+
+route('POST', '/api/admin/bookings/:ref/kyc', admin(async ({ params, body }) => {
+  const status = body.status
+  if (!['approved', 'rejected', 'pending'].includes(status)) throw new ApiError(400, 'Bad status')
+  const before = await one(sql`SELECT status FROM kyc WHERE booking_ref = ${params.ref}`)
+  if (!before) throw new ApiError(404, 'No KYC for that booking')
+  await sql`UPDATE kyc SET status = ${status}, reviewed_at = ${Date.now()} WHERE booking_ref = ${params.ref}`
+  const b = await one(sql`SELECT * FROM bookings WHERE ref = ${params.ref}`)
+  // a paid guest whose details were held back for review gets them now
+  if (REQUIRE_KYC_APPROVAL && status === 'approved' && before.status !== 'approved' && b.status === 'paid') await sendAccessDetails(b.ref)
+  return { ok: true }
+}))
+
+route('POST', '/api/admin/bookings/:ref/cancel', admin(async ({ params }) => {
+  const r = await one(sql`UPDATE bookings SET status = 'cancelled' WHERE ref = ${params.ref} AND status != 'cancelled' RETURNING ref`)
+  if (!r) throw new ApiError(404, 'Booking not found or already cancelled')
+  return { ok: true }
+}))
+
+route('POST', '/api/admin/bookings/:ref/resend', admin(async ({ params }) => {
+  const b = await one(sql`SELECT * FROM bookings WHERE ref = ${params.ref}`)
+  if (!b || b.status !== 'paid') throw new ApiError(400, 'Only paid bookings can be resent.')
+  await sendAccessDetails(b.ref)
+  return { ok: true }
+}))
+
+route('POST', '/api/admin/bookings/:ref/door-code', admin(async ({ params, body }) => {
+  await sql`UPDATE bookings SET door_code = ${str(body.doorCode, 20) || null} WHERE ref = ${params.ref}`
+  return { ok: true }
+}))
+
+const EDITABLE = ['name', 'area', 'city', 'tagline', 'description', 'bedrooms', 'bathrooms', 'max_guests', 'price_tzs', 'price_usd', 'active',
+  'address', 'maps_url', 'door_code', 'wifi_ssid', 'wifi_password', 'checkin_time', 'checkout_time', 'checkin_notes', 'host_name', 'host_phone']
+const NUMERIC = new Set(['bedrooms', 'bathrooms', 'max_guests', 'price_tzs', 'price_usd', 'active'])
+route('PUT', '/api/admin/properties/:id', admin(async ({ params, body }) => {
+  const patch = {}
+  for (const k of EDITABLE) if (k in body) {
+    const v = NUMERIC.has(k) ? Math.trunc(Number(body[k])) : str(body[k], 2000)
+    if (NUMERIC.has(k) && !(v >= 0)) throw new ApiError(400, `Bad value for ${k}`)
+    patch[k] = v
+  }
+  if (!Object.keys(patch).length) throw new ApiError(400, 'Nothing to update')
+  const r = await one(sql`UPDATE properties SET ${sql(patch)} WHERE id = ${params.id} RETURNING id`)
+  if (!r) throw new ApiError(404, 'Property not found')
+  return { ok: true }
+}))
+
+route('POST', '/api/admin/testmode/advance', admin(() => advanceTestMode()))
+
+// ---------------------------------------------------------------- plumbing
+const SECURITY_HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', 'x-frame-options': 'DENY' }
+
+function readBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = []
+    req.on('data', c => { size += c.length; if (size > limit) { reject(new ApiError(413, 'Request too large')); req.destroy() } else chunks.push(c) })
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', reject)
+  })
+}
+
+function sendJson(res, status, data) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...SECURITY_HEADERS })
+  res.end(JSON.stringify(data))
+}
+
+/** Handles /api/* requests. */
+export default async function handler(req, res) {
+  const url = new URL(req.url, 'http://x')
+  try {
+    await ready()
+    if (url.pathname === '/api/webhooks/ntzs' && req.method === 'POST') {
+      const raw = await readBody(req, 100_000)
+      if (!verifyNtzsWebhook(raw, req.headers['x-webhook-signature'], req.headers['x-webhook-timestamp'])) return sendJson(res, 400, { error: 'invalid signature' })
+      await onNtzsWebhook(JSON.parse(raw))
+      return sendJson(res, 200, { received: true })
+    }
+    for (const r of routes) {
+      const m = r.method === req.method && r.re.exec(url.pathname)
+      if (!m) continue
+      let body = {}
+      if (req.method === 'POST' || req.method === 'PUT') {
+        const raw = await readBody(req, 4 * 1024 * 1024) // Vercel caps request bodies at 4.5 MB
+        try { body = raw ? JSON.parse(raw) : {} } catch { throw new ApiError(400, 'Invalid JSON') }
+      }
+      const out = await r.handler({ req, res, params: m.groups || {}, query: url.searchParams, body })
+      if (out !== undefined && !res.headersSent) sendJson(res, 200, out)
+      return
+    }
+    sendJson(res, 404, { error: 'Not found' })
+  } catch (e) {
+    if (e instanceof ApiError) return sendJson(res, e.status, { error: e.message, code: e.code })
+    console.error(e)
+    if (!res.headersSent) sendJson(res, 500, { error: 'Something went wrong. Please try again.' })
+  }
+}

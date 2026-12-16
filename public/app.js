@@ -420,7 +420,7 @@ const dropZone = (name, value, ic, title, hint, capture) => value
   ? `<label class="drop has" data-zone="${name}"><img src="${value}" alt=""><span class="chip ink redo">${icon('camera', 14)} Replace</span><input type="file" accept="image/*" ${capture ? `capture="${capture}"` : ''}></label>`
   : `<label class="drop" data-zone="${name}"><span class="ic">${icon(ic, 26)}</span><b>${title}</b><small>${hint}</small><input type="file" accept="image/*" ${capture ? `capture="${capture}"` : ''}></label>`
 
-function resizeImage(file, max = 1600) {
+function resizeImage(file, max = 1400) {
   return new Promise((resolve, reject) => {
     if (!file.type.startsWith('image/')) return reject(new Error('Please choose a photo (JPG or PNG).'))
     const img = new Image(), url = URL.createObjectURL(file)
@@ -428,7 +428,7 @@ function resizeImage(file, max = 1600) {
       const s = Math.min(1, max / Math.max(img.width, img.height))
       const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * s), height: Math.round(img.height * s) })
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
-      URL.revokeObjectURL(url); resolve(c.toDataURL('image/jpeg', 0.82))
+      URL.revokeObjectURL(url); resolve(c.toDataURL('image/jpeg', 0.8))
     }
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('We couldn’t read that photo. Try a JPG or PNG (iPhone: Settings › Camera › Formats › Most Compatible).')) }
     img.src = url

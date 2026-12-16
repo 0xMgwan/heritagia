@@ -4,7 +4,7 @@
 //   webhook deposit.completed    -> signed with HMAC-SHA256 over `${timestamp}.${rawBody}`
 // With no NTZS_API_KEY a demo provider auto-confirms (never in production unless ALLOW_DEMO_PAYMENTS=true).
 import crypto from 'node:crypto'
-import { db, tx } from './db.js'
+import { sql } from './db.js'
 import { onBookingPaid } from './notify.js'
 
 export class ApiError extends Error {
@@ -82,46 +82,52 @@ export function normalizePhone(raw) {
 }
 
 /** Move a payment to paid/failed exactly once. The first transition to paid confirms the booking. */
-export function applyStatus(paymentId, status, raw) {
+export async function applyStatus(paymentId, status, raw) {
   if (status === 'pending') {
-    if (raw) db.prepare('UPDATE payments SET provider_status = ? WHERE id = ? AND status = ?').run(raw, paymentId, 'pending')
+    if (raw) await sql`UPDATE payments SET provider_status = ${raw} WHERE id = ${paymentId} AND status = 'pending'`
     return
   }
-  const paidRef = tx(() => {
+  const paidRef = await sql.begin(async tx => {
     const now = Date.now()
-    const r = db.prepare(`UPDATE payments SET status = ?, provider_status = COALESCE(?, provider_status), paid_at = ? WHERE id = ? AND status = 'pending' RETURNING booking_ref`)
-      .get(status, raw ?? null, status === 'paid' ? now : null, paymentId)
+    const [r] = await tx`UPDATE payments SET status = ${status}, provider_status = COALESCE(${raw ?? null}, provider_status), paid_at = ${status === 'paid' ? now : null}
+      WHERE id = ${paymentId} AND status = 'pending' RETURNING booking_ref`
     if (!r || status !== 'paid') return null
     // Money arrived: confirm the booking even if the hold lapsed (a guest who paid is never dropped).
-    const b = db.prepare(`UPDATE bookings SET status = 'paid', paid_at = ? WHERE ref = ? AND status IN ('awaiting_payment','expired') RETURNING ref`).get(now, r.booking_ref)
+    const [b] = await tx`UPDATE bookings SET status = 'paid', paid_at = ${now} WHERE ref = ${r.booking_ref} AND status IN ('awaiting_payment','expired') RETURNING ref`
     return b?.ref ?? null
   })
-  if (paidRef) onBookingPaid(paidRef).catch(e => console.error('[notify]', e))
+  // awaited: on Vercel the function may stop as soon as the response is sent
+  if (paidRef) await onBookingPaid(paidRef).catch(e => console.error('[notify]', e))
 }
 
 export async function startPayment(booking, phoneRaw) {
   if (!provider) throw new ApiError(503, 'Online payments are not switched on yet.', 'payments_off')
   const phone = normalizePhone(phoneRaw)
-  const open = db.prepare(`SELECT id FROM payments WHERE booking_ref = ? AND status = 'pending' AND created_at > ?`).get(booking.ref, Date.now() - 90_000)
+  const [open] = await sql`SELECT id FROM payments WHERE booking_ref = ${booking.ref} AND status = 'pending' AND created_at > ${Date.now() - 90_000}`
   if (open) throw new ApiError(409, 'A payment request was just sent to your phone. Approve it, or wait a minute before trying again.', 'payment_in_flight')
   const r = await provider.create({ amountTzs: booking.amount_tzs, phone, bookingRef: booking.ref, name: booking.full_name })
   const id = 'pay_' + crypto.randomBytes(9).toString('base64url')
-  db.prepare(`INSERT INTO payments (id, booking_ref, provider, provider_ref, amount_tzs, phone, status, provider_status, instructions, created_at)
-    VALUES (?,?,?,?,?,?, 'pending', ?, ?, ?)`).run(id, booking.ref, provider.id, r.ref, booking.amount_tzs, phone, r.status ?? null, r.instructions, Date.now())
+  await sql`INSERT INTO payments (id, booking_ref, provider, provider_ref, amount_tzs, phone, status, provider_status, instructions, created_at)
+    VALUES (${id}, ${booking.ref}, ${provider.id}, ${r.ref}, ${booking.amount_tzs}, ${phone}, 'pending', ${r.status ?? null}, ${r.instructions}, ${Date.now()})`
   // keep the dates held while the guest approves on their phone
-  db.prepare('UPDATE bookings SET hold_until = MAX(hold_until, ?) WHERE ref = ?').run(Date.now() + 20 * 60_000, booking.ref)
+  await sql`UPDATE bookings SET hold_until = GREATEST(hold_until, ${Date.now() + 20 * 60_000}) WHERE ref = ${booking.ref}`
   return { id, status: 'pending', instructions: r.instructions, provider: provider.id, livemode: provider.livemode }
 }
 
 /** Poll the provider for any pending payment on this booking. */
 export async function refreshBookingPayments(ref) {
-  const pending = db.prepare(`SELECT * FROM payments WHERE booking_ref = ? AND status = 'pending'`).all(ref)
+  const pending = await sql`SELECT * FROM payments WHERE booking_ref = ${ref} AND status = 'pending'`
   for (const p of pending) {
-    if (Date.now() - p.created_at > 45 * 60_000) { applyStatus(p.id, 'failed', 'timeout'); continue }
-    const prov = providers[p.provider]
-    const r = await prov.check(p.provider_ref).catch(e => { console.warn('[poll]', e.message); return null })
-    if (r) applyStatus(p.id, r.status, r.raw)
+    if (Date.now() - p.created_at > 45 * 60_000) { await applyStatus(p.id, 'failed', 'timeout'); continue }
+    const r = await providers[p.provider].check(p.provider_ref).catch(e => { console.warn('[poll]', e.message); return null })
+    if (r) await applyStatus(p.id, r.status, r.raw)
   }
+}
+
+/** Poll every in-flight payment (cron / local sweep). */
+export async function refreshAllPending() {
+  const refs = await sql`SELECT DISTINCT booking_ref FROM payments WHERE status = 'pending'`
+  for (const { booking_ref } of refs) await refreshBookingPayments(booking_ref)
 }
 
 /** HMAC-SHA256 over `${timestamp}.${rawBody}`, hex. Rejects deliveries older than 5 minutes. */
@@ -136,11 +142,11 @@ export function verifyNtzsWebhook(rawBody, signature, timestamp) {
   return a.length === b.length && crypto.timingSafeEqual(a, b)
 }
 
-export function onNtzsWebhook(evt) {
+export async function onNtzsWebhook(evt) {
   if (evt?.event !== 'deposit.completed') return
   const depositId = evt.data?.depositId
-  const pay = depositId && db.prepare(`SELECT id FROM payments WHERE provider = 'ntzs' AND provider_ref = ?`).get(String(depositId))
-  if (pay) applyStatus(pay.id, 'paid', 'minted')
+  const [pay] = depositId ? await sql`SELECT id FROM payments WHERE provider = 'ntzs' AND provider_ref = ${String(depositId)}` : []
+  if (pay) await applyStatus(pay.id, 'paid', 'minted')
   else console.warn('[webhook] unknown deposit', depositId)
 }
 
