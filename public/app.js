@@ -819,6 +819,7 @@ async function bookingPage(ref, q) {
         </div>
         <div style="display:grid;gap:18px">
           ${bookingTicket(b, true)}
+          <div class="dl-row"><button class="btn gold" id="dl-pdf">${icon('download', 18)} Download PDF</button><button class="btn" id="dl-png">${icon('camera', 18)} Save image</button></div>
           <div class="info"><span class="ic" style="background:var(--mint)">${icon('clock')}</span><div><small>Check-in / out</small><b>${fmt(b.checkIn)} from ${esc(a.checkinTime)}</b><p>Check out ${fmt(b.checkOut)} by ${esc(a.checkoutTime)}</p></div></div>
           <div class="info"><span class="ic" style="background:var(--pink)">${icon('chat')}</span><div class="grow"><small>Support · call or WhatsApp</small><b>${esc(a.hostPhone || supportPhone())}</b><p>Anything at all, day or night.</p>
             <div class="row" style="margin-top:10px;flex-wrap:wrap"><a class="btn small" target="_blank" rel="noopener" href="https://wa.me/${esc((a.hostPhone || supportPhone()).replace(/\D/g, ''))}?text=${encodeURIComponent(`Hi, this is ${b.fullName} — booking ${b.ref} at ${p.name}.`)}">${icon('chat', 16)} WhatsApp</a>
@@ -828,6 +829,15 @@ async function bookingPage(ref, q) {
         </div>
       </div></div>`
     document.querySelectorAll('[data-copy]').forEach(el => el.onclick = () => copy(el.dataset.copy, el.dataset.what))
+    for (const kind of ['pdf', 'png']) document.getElementById('dl-' + kind).onclick = async e => {
+      const btn = e.currentTarget, label = btn.innerHTML; btn.disabled = true; btn.innerHTML = `${spin} Preparing…`
+      try {
+        const { downloadConfirmation } = await import('./confirmation.js')
+        await downloadConfirmation(b, kind, { support: supportPhone(), host: location.host })
+        toast(kind === 'pdf' ? 'Confirmation downloaded' : 'Image saved')
+      } catch (err) { console.error(err); toast('Could not create the file. Please try again.') }
+      btn.disabled = false; btn.innerHTML = label
+    }
     if (!celebrated && b.paidAt && Date.now() - b.paidAt < 5 * 60_000) { celebrated = true; confetti() }
   }
 

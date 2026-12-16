@@ -457,3 +457,7 @@ footer .wrap { display: flex; justify-content: space-between; align-items: cente
 /* ---------- share ---------- */
 .title-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
 .share-btn { flex: none; margin-bottom: 4px; }
+
+/* ---------- confirmation download ---------- */
+.dl-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.dl-row .btn { justify-content: center; }

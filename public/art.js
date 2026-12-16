@@ -36,6 +36,7 @@ const P = {
   lock: '<rect x="4.5" y="10.5" width="15" height="10.5" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
   share: '<circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="m8.3 10.8 7.4-4.3M8.3 13.2l7.4 4.3"/>',
+  download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   nosmoke: '<path d="M3 15h13v3H3zM19 15v3M19 11c0-2-2-2-2-4M3 3l18 18"/>',
   noparty: '<path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/><path d="M3 3l18 18"/>',
