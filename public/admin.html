@@ -8,6 +8,7 @@
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
+  <script src="/theme.js"></script>
   <style>
     .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin: 24px 0; }
     .stat { padding: 16px; border: var(--line); border-radius: 18px; background: var(--paper); box-shadow: var(--shadow); }
@@ -33,7 +34,7 @@
 </head>
 <body>
   <header class="top"><div class="wrap"><a class="brand" href="/"><img src="/icon.svg" width="40" height="40" alt="" /><b>Heritagia</b></a><span class="chip ink">Host admin</span>
-    <nav><button class="btn small" id="logout" hidden>Lock</button></nav></div></header>
+    <nav><button class="theme-btn" id="theme-btn" type="button" aria-label="Switch to dark mode"><svg class="sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></button><button class="btn small" id="logout" hidden>Lock</button></nav></div></header>
   <main class="wrap" id="app" style="padding-bottom:80px"></main>
   <script type="module" src="/admin.js"></script>
 </body>

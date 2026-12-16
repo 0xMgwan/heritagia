@@ -767,7 +767,7 @@ async function bookingPage(ref, q) {
         <div class="phone-anim"><div class="ring"></div><div class="ph"><div class="pin"><i></i><i></i><i></i><i></i></div></div></div>
         <h1 class="display" style="text-align:center">Check your <span class="hl">phone</span></h1>
         <p class="sub" style="text-align:center;margin:12px auto 20px">${esc(b.payment.instructions || 'Approve the mobile money prompt with your PIN.')}<br>Sent to <b>+${esc(b.payment.phone)}</b> for <b>${tzs(b.amountTzs)}</b>.</p>
-        <div class="note">${icon('clock', 18)}<span>This page updates by itself once the payment clears — usually under a minute. No prompt? Check the number and dial your network’s USSD menu for pending approvals.</span></div>`
+        <div class="note">${icon('clock', 18)}<span>The prompt can take <b>up to 30 seconds</b> to reach your phone — please wait for it and don’t pay twice. This page updates by itself once you approve. No prompt after a minute? Dial your network’s USSD menu to check pending approvals.</span></div>`
         : `
         <h1 class="display">${expired ? 'Your hold <span class="hl red">expired</span>' : failed ? 'Payment <span class="hl red">didn’t go through</span>' : 'Complete your <span class="hl">payment</span>'}</h1>
         <p class="sub" style="margin-top:10px">${expired ? 'The 30-minute hold on your dates ran out. If the dates are still free, paying now re-holds them.' : failed ? 'The request was declined, cancelled or timed out. You can try again — with the same or another number.' : 'Your dates are held. Pay by mobile money to confirm.'}
@@ -824,7 +824,7 @@ async function bookingPage(ref, q) {
           <div class="info"><span class="ic" style="background:var(--pink)">${icon('chat')}</span><div class="grow"><small>Support · call or WhatsApp</small><b>${esc(a.hostPhone || supportPhone())}</b><p>Anything at all, day or night.</p>
             <div class="row" style="margin-top:10px;flex-wrap:wrap"><a class="btn small" target="_blank" rel="noopener" href="https://wa.me/${esc((a.hostPhone || supportPhone()).replace(/\D/g, ''))}?text=${encodeURIComponent(`Hi, this is ${b.fullName} — booking ${b.ref} at ${p.name}.`)}">${icon('chat', 16)} WhatsApp</a>
             <a class="btn small" href="tel:${esc((a.hostPhone || supportPhone()).replace(/[^\d+]/g, ''))}">${icon('phone', 16)} Call</a></div></div></div>
-          <div class="info"><span class="ic" style="background:#fde4df">${icon('nosmoke')}</span><div><small>House rules</small><p>${RULES.map(r => r[1]).join(' · ')}</p></div></div>
+          <div class="info"><span class="ic" style="background:color-mix(in srgb,var(--red) 18%,var(--paper))">${icon('nosmoke')}</span><div><small>House rules</small><p>${RULES.map(r => r[1]).join(' · ')}</p></div></div>
           <p class="mute" style="font-size:13.5px;font-weight:600">We’ve also emailed these details to <b>${esc(b.email)}</b>. Keep this page private — anyone with the link can see your door code.</p>
         </div>
       </div></div>`
